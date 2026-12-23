@@ -29,6 +29,7 @@ enum MenuCommands {
         .moveToFolder, .moveOutOfFolder, .renameFolder, .newFolderInside, .ungroupFolder, .newLiveFolder,
         .pasteAndGo, .muteSite, .unmuteSite, .translatePage, .showOriginalPage, .fillForm,
         .copyPageMarkdown, .savePageMarkdown, .captureFullPage, .keepPeek, .splitPeek,
+        .tileThreeTabs, .tileFourTabs, .separateTiledTabs,
         .showChat, .hideChat, .takeOverAgent, .stopAgent, .muteCall, .unmuteCall, .joinMeeting,
         .inspectElement, .measurePage, .hideRulers,
         .lightTheme, .darkTheme, .systemTheme, .shortcuts, .addExtension, .importExtensions,
@@ -300,6 +301,12 @@ enum MenuCommands {
         }
         add(.swapHalves, "Swap Halves", ["swap split panes"], symbol: "arrow.left.arrow.right",
             when: { $0.splitShown }) { if let pair = $0.stagePair { $0.swapHalves(pair) } }
+        add(.tileThreeTabs, "Tile Three Tabs", ["tile 3 tabs", "split three tabs", "split 3 tabs", "three panes"],
+            symbol: "rectangle.split.3x1", opens: true, when: { $0.canTileTabs(3) }) { $0.tileTabs(3) }
+        add(.tileFourTabs, "Tile Four Tabs", ["tile 4 tabs", "split four tabs", "split 4 tabs", "four panes", "tab grid"],
+            symbol: "square.grid.2x2", opens: true, when: { $0.canTileTabs(4) }) { $0.tileTabs(4) }
+        add(.separateTiledTabs, "Separate Tiled Tabs", ["untile tabs", "stop tiling", "exit tiled view"],
+            symbol: "yab.split.slash", opens: true, when: { $0.showingTiles }) { $0.endTiles() }
         add(.developerPanel, "Open Developer Panel…", ["developer panels"], symbol: "hammer", opens: true,
             when: page) { choose(.developerPanel, in: $0) }
         add(.showFullURL, "Show Full URL", ["full url"], symbol: "link",

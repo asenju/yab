@@ -679,7 +679,7 @@ extension Browser {
     /// pair on screen or coming.
     @discardableResult
     func showEarly(_ coming: Tab) -> Bool {
-        guard PageStills.on else { return false }
+        guard PageStills.on, !isTiled(coming.id) else { return false }
         let shown = StageView.early(from: active, to: coming,
                         single: stagePair == nil && !splitBook.frozen && stages.compactMap { $0 }.count == 1 && pair(of: coming.id) == nil)
         // Which stills to keep whole, once the switch is done.

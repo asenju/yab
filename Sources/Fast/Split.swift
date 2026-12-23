@@ -225,14 +225,14 @@ extension Browser {
 
     /// A tab that is one of the two halves on screen.
     func onScreen(_ id: Tab.ID) -> Bool {
-        id == activeID || stagePair?.contains(id) == true || peeking.map { $0.id == id && isLive($0) } == true
+        id == activeID || (showingTiles && isTiled(id)) || stagePair?.contains(id) == true || peeking.map { $0.id == id && isLive($0) } == true
     }
 
     /// Whether these two can be put side by side: two tabs of yours, loose
     /// or in a folder of yours, neither a pin nor in a pair already, nor in
     /// an agent's folder.
     func canPair(_ a: Tab, _ b: Tab) -> Bool {
-        guard a.id != b.id, splitFits else { return false }
+        guard a.id != b.id, !isTiled(a.id), !isTiled(b.id), splitFits else { return false }
         return [a, b].allSatisfy { tab in
             tab.pin == nil && !tab.bench && pair(of: tab.id) == nil
                 && !folderBook.theirs(tab) && tabs.contains { $0.id == tab.id }
@@ -266,7 +266,7 @@ extension Browser {
     /// in a folder of yours, neither a pin nor in a pair already, nor in an
     /// agent's folder.
     func canPlace(_ tab: Tab) -> Bool {
-        tab.pin == nil && !tab.bench && pair(of: tab.id) == nil
+        !isTiled(tab.id) && tab.pin == nil && !tab.bench && pair(of: tab.id) == nil
             && !folderBook.theirs(tab) && tabs.contains { $0.id == tab.id }
     }
 
@@ -275,7 +275,7 @@ extension Browser {
     /// carried too, its page brought as a copy among today's while it stays
     /// where it is, as Arc does with its pinned tabs (`carried`).
     func canCarry(_ tab: Tab, beside current: Tab) -> Bool {
-        guard tab.id != current.id, splitFits, !tab.bench, !folderBook.theirs(tab), pair(of: tab.id) == nil,
+        guard tab.id != current.id, !isTiled(tab.id), !isTiled(current.id), splitFits, !tab.bench, !folderBook.theirs(tab), pair(of: tab.id) == nil,
               tabs.contains(where: { $0.id == tab.id }), tab.address != nil else { return false }
         return !current.bench && pair(of: current.id) == nil
             && !folderBook.theirs(current) && tabs.contains { $0.id == current.id }
@@ -406,13 +406,16 @@ extension Browser {
         }
         // The tab in front first, so it is the one that takes the stage the
         // tab left had, and the page turns there, not on the other half.
-        let shown: [Tab.ID] = stagePair.map { pair in
+        let shown: [Tab.ID] = visibleTiles?.ids ?? stagePair.map { pair in
             // Leaving, one of them may be closed already.
             [pair.first, pair.second]
                 .filter { id in tabs.contains { $0.id == id } }
                 .sorted { a, _ in a == activeID }
         } ?? activeID.map { [$0] } ?? []
         var next = stages
+        if next.count < shown.count {
+            next.append(contentsOf: repeatElement(nil, count: shown.count - next.count))
+        }
         let preferred = (old ?? activeID).flatMap { id in stages.firstIndex(of: id) }
         for slot in next.indices where !(next[slot].map(shown.contains) ?? false) { next[slot] = nil }
         for id in shown where !next.contains(id) {
@@ -428,7 +431,7 @@ extension Browser {
             // measured where it is drawn, and drawn in the same place, it is
             // not measured again until something moves.
             for slot in next.indices {
-                if let now = next[slot], let was = stages[slot], now != was, splitBook.frames[now] == nil,
+                if stages.indices.contains(slot), let now = next[slot], let was = stages[slot], now != was, splitBook.frames[now] == nil,
                    let frame = splitBook.frames[was] { splitBook.frames[now] = frame }
             }
             stages = next
@@ -782,6 +785,7 @@ extension Browser {
     /// Why Split View can't be had for this page in front, as the corner
     /// says it; nil when it can.
     func splitRefusal(_ page: Tab) -> String? {
+        if isTiled(page.id) { return "Separate tiled tabs before starting Split View" }
         if !splitFits { return "Window is too narrow for Split View" }
         if page.isBlank { return splitNeighbor == nil ? "Open another tab to use Split View" : nil }
         if page.bench || folderBook.theirs(page) || Agents.shared.sealed(page) { return "Split View isn’t available for this tab" }
@@ -791,7 +795,7 @@ extension Browser {
     /// Whether the page in front can take a half: as `canPlace`, or a pin,
     /// whose copy goes in while it stays in the grid (`carried`).
     func canHost(_ page: Tab) -> Bool {
-        canPlace(page) || (page.pin != nil && !page.bench && !folderBook.theirs(page)
+        canPlace(page) || (page.pin != nil && !isTiled(page.id) && !page.bench && !folderBook.theirs(page)
             && pair(of: page.id) == nil && page.address != nil && tabs.contains { $0.id == page.id })
     }
 
@@ -1060,7 +1064,7 @@ extension Browser {
 
     /// A click in the half that isn't in front: that half is.
     func focus(_ tab: Tab) {
-        guard tab.id != activeID, stagePair?.contains(tab.id) == true else { return }
+        guard tab.id != activeID, stagePair?.contains(tab.id) == true || (showingTiles && isTiled(tab.id)) else { return }
         cancelTabEdit()
         dropChoice()
         if editing {
@@ -1074,6 +1078,13 @@ extension Browser {
     /// The other half of the tab brought to the front, awake too: both are
     /// on screen.
     func wakePartner(of tab: Tab) {
+        if showingTiles, isTiled(tab.id) {
+            for other in tabs where other !== tab && isTiled(other.id) {
+                if !other.wake() { other.revive() }
+                other.touch()
+            }
+            return
+        }
         guard let other = partner(of: tab), !other.pairRest else { return }
         if !other.wake() { other.revive() }
         other.touch()
@@ -1245,12 +1256,12 @@ extension Browser {
     /// Clicks are watched only while two halves are on screen: a click in
     /// the one not in front brings it to the front, and goes on to the page.
     private func watchHalves() {
-        if stagePair != nil, splitBook.clicks == nil {
+        if stagePair != nil || showingTiles, splitBook.clicks == nil {
             splitBook.clicks = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]) { [weak self] event in
                 MainActor.assumeIsolated { self?.clicked(event) }
                 return event
             }
-        } else if stagePair == nil, let clicks = splitBook.clicks {
+        } else if stagePair == nil, !showingTiles, let clicks = splitBook.clicks {
             NSEvent.removeMonitor(clicks)
             splitBook.clicks = nil
             splitBook.frames = [:]
@@ -1262,13 +1273,15 @@ extension Browser {
     /// find bar, a notice, the downloads, the field's list, the column out
     /// over the page, is its own business, wherever it stands.
     private func clicked(_ event: NSEvent) {
-        guard splitShown, let window = event.window, window === Links.window,
+        // hitTest takes its point in the superview. Converting into the
+        // flipped content view swaps the top and bottom rows of a grid.
+        guard splitShown || showingTiles, let window = event.window, window === Links.window,
               let content = window.contentView,
-              let hit = content.hitTest(content.convert(event.locationInWindow, from: nil)) else { return }
+              let hit = content.hitTest(content.superview?.convert(event.locationInWindow, from: nil) ?? event.locationInWindow) else { return }
         var view: NSView? = hit
         while let here = view, !(here is StageView) { view = here.superview }
         guard let stage = view as? StageView, let id = stage.shows, id != activeID,
-              stagePair?.contains(id) == true, let tab = tabs.first(where: { $0.id == id }) else { return }
+              onScreen(id), let tab = tabs.first(where: { $0.id == id }) else { return }
         focus(tab)
     }
 
@@ -1281,6 +1294,11 @@ extension Browser {
 /// halves and the divider between, by the share.
 struct SplitLayout: Layout {
     var share: CGFloat
+    var tiles: TabTiles? = nil
+
+    struct TileID: LayoutValueKey {
+        static let defaultValue: UUID? = nil
+    }
     /// Room made beside a lone page (SplitPreview): the side the carried
     /// tab would take; the page is placed in the other.
     var room: Side? = nil
@@ -1294,7 +1312,13 @@ struct SplitLayout: Layout {
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let plan = tiles?.plan(in: bounds)
         for view in subviews {
+            if let id = view[TileID.self], let index = tiles?.ids.firstIndex(of: id), let plan {
+                let cell = plan.frames[index]
+                view.place(at: cell.origin, proposal: ProposedViewSize(cell.size))
+                continue
+            }
             var side = view[Place.self]
             if let room, side == .whole, subviews.count == 1 { side = room == .left ? .right : .left }
             let frame = frame(for: side, in: bounds)
@@ -1380,13 +1404,14 @@ struct SplitRoom<Content: View>: View {
     @ObservedObject var drag: SplitDrag
     @ObservedObject var preview: SplitPreview
     let share: CGFloat
+    let tiles: TabTiles?
     let book: SplitBook
     /// The room changed width: the window's least width follows.
     let measured: () -> Void
     @ViewBuilder let content: Content
 
     var body: some View {
-        SplitLayout(share: drag.share ?? share, room: preview.room) { content }
+        SplitLayout(share: drag.share ?? share, tiles: tiles, room: preview.room) { content }
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { [book] in
                 let wider = book.room != $0.width
                 book.room = $0.width

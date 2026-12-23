@@ -1037,7 +1037,7 @@ struct ContentView: View {
                     // given back.
                     Color.clear.frame(height: shelfRoom)
 
-                    // One stage, always, or two side by side (Split.swift);
+                    // One stage per visible tab, up to four (Split.swift);
                     // with no tab in front, the page-shaped empty state in
                     // its place. Each tab on screen keeps its stage for as
                     // long as it is there: a pair coming together keeps the
@@ -1061,11 +1061,12 @@ struct ContentView: View {
                         // ran again at every navigation for it.
                         let devHere = (!Narrow.dev || browser.devOpen || browser.devMoving) && browser.toolsFront != nil
                         DevRoom(open: devHere && browser.devOpen && !browser.devDetached, side: browser.devSide, rim: devRim, height: devSize.height, width: devSize.width) {
-                        SplitRoom(drag: browser.splitDrag, preview: browser.splitPreview, share: browser.stagePair?.share ?? 0.5, book: browser.splitBook, measured: { browser.floorWindow() }) {
-                            ForEach(0..<2, id: \.self) { slot in
+                        SplitRoom(drag: browser.splitDrag, preview: browser.splitPreview, share: browser.stagePair?.share ?? 0.5, tiles: browser.visibleTiles, book: browser.splitBook, measured: { browser.floorWindow() }) {
+                            ForEach(browser.stages.indices, id: \.self) { slot in
                                 if let id = browser.stages[slot], let tab = browser.tabs.first(where: { $0.id == id }) {
                                     half(tab)
                                         .layoutValue(key: SplitLayout.Place.self, value: browser.side(of: id))
+                                        .layoutValue(key: SplitLayout.TileID.self, value: id)
                                         .zIndex(browser.wide == id ? 1 : 0)
                                 }
                             }
@@ -1073,6 +1074,11 @@ struct ContentView: View {
                                 SplitDivider(browser: browser, drag: browser.splitDrag, flat: !laid)
                                     .layoutValue(key: SplitLayout.Place.self, value: .gap)
                                     .zIndex(2)
+                            }
+                        }
+                        .overlay {
+                            if let tiles = browser.visibleTiles {
+                                TileDividers(browser: browser, group: tiles)
                             }
                         }
                             if devHere && !browser.devDetached && (browser.devOpen || browser.devMoving) {
@@ -1299,14 +1305,16 @@ struct ContentView: View {
         PeekSurface(browser: browser, front: front, corner: corner, padding: margins) {
         // Room made beside the lone page in front (SplitPreview) is watched
         // in here, not by the window: its band takes the half it will have.
-        Sided(preview: browser.splitPreview, laid: placed, alone: front && browser.stagePair == nil) { side, warm in
+        Sided(preview: browser.splitPreview, laid: placed, alone: front && browser.stagePair == nil && !browser.showingTiles) { side, warm in
         let split = side != .whole
-        let showBar = split || browser.barShown
+        let showBar = split || browser.barShown || browser.showingTiles
         VStack(spacing: 0) {
             // The address, when asked for: the card's own top edge, the page
             // under it. Built ahead, out of sight, while a tab is carried
             // over the page (SplitPreview.warm).
-            if showBar || warm {
+            if let group = browser.visibleTiles {
+                TileBar(browser: browser, tab: tab, group: group)
+            } else if showBar || warm {
                 Toned(tab: tab) { tone in
                     let worn = barTone(tab, tone)
                     AddressBar(
@@ -1382,7 +1390,7 @@ struct ContentView: View {
         // the pair has come together, never over a page still being drawn
         // to its half, and at once when the front changes.
         .overlay {
-            if front && browser.splitShown && !browser.splitting && !browser.splitHeld {
+            if front && (browser.splitShown || browser.showingTiles) && !browser.splitting && !browser.splitHeld {
                 RoundedRectangle(cornerRadius: corner, style: .continuous) // design: the card's own corner, the half is a card
                     .strokeBorder(Color(nsColor: Pair.ring), lineWidth: 1)
                     .allowsHitTesting(false)

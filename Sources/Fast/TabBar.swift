@@ -3099,7 +3099,10 @@ struct TabMenu: View {
             Button("Ask About Tab", mark: "sparkles") { browser.askInChat(about: tab) }
                 .shortcut(.agentAsk).disabled(tab.isBlank)
         }
-        if browser.pair(of: tab.id) == nil {
+        if browser.showingTiles && browser.isTiled(tab.id) {
+            let command = Command.separateTiledTabs
+            Button(command.title, mark: command.symbol) { command.run(in: browser) }
+        } else if !browser.showingTiles && browser.pair(of: tab.id) == nil {
             Button("Open as Split", mark: "yab.split.plus") {
                 if tab.id != browser.activeID, let current = browser.active, browser.canCarry(tab, beside: current) {
                     browser.split(tab, with: current)
@@ -3153,6 +3156,11 @@ struct TabMenu: View {
         let n = group.count
         let loose = group.filter { $0.pin == nil && !$0.isBlank }.count
         let kept = group.filter(\.kept).count
+        if n == 3 || n == 4 {
+            let command: Command = n == 3 ? .tileThreeTabs : .tileFourTabs
+            Button(command.title, mark: command.symbol) { command.run(in: browser) }
+                .disabled(!command.available(in: browser))
+        }
         if loose > 0 {
             Button(loose == 1 ? "Pin" : "Pin \(loose) Tabs", mark: "pin") { browser.pin(group) }.shortcut(.pin)
         } else {
@@ -3476,7 +3484,7 @@ struct TabMenu: View {
                 Button("Pin Pair", mark: "pin") { browser.pinPair(pair) }
             }
             Button("Separate", mark: "yab.split.slash") { browser.separate(pair) }
-        } else if tab.id != browser.activeID, let current = browser.active, browser.canCarry(tab, beside: current) {
+        } else if !browser.showingTiles, tab.id != browser.activeID, let current = browser.active, browser.canCarry(tab, beside: current) {
             Divider()
             Button("Split with Current Tab", mark: "yab.split.plus") { browser.split(tab, with: current) }
         }

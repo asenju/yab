@@ -73,11 +73,17 @@ struct NumberedTabsMenu: View {
 struct SplitMenuCommands: View {
     @ObservedObject var browser: Browser
 
+    private func tileAction(_ command: Command) -> some View {
+        Button(command.title) { command.run(in: browser) }
+            .disabled(!command.available(in: browser))
+    }
+
     var body: some View {
         Button(browser.pair(of: browser.activeID) != nil ? "Separate Split View" : "Split View") {
             if browser.pair(of: browser.activeID) != nil { browser.separate() } else { browser.splitView() }
         }
         .shortcut(.split)
+        .disabled(browser.showingTiles)
         Button("Focus Other Half") {
             if let active = browser.active, let other = browser.partner(of: active) {
                 browser.focus(other)
@@ -89,6 +95,10 @@ struct SplitMenuCommands: View {
             if let pair = browser.stagePair { browser.swapHalves(pair) }
         }
         .disabled(!browser.splitShown)
+        Divider()
+        tileAction(.tileThreeTabs)
+        tileAction(.tileFourTabs)
+        tileAction(.separateTiledTabs)
     }
 }
 

@@ -285,6 +285,8 @@ struct Parked {
     var active: Tab.ID?
     /// Its tabs side by side (Split.swift), parked with them.
     var pairs: [Pair] = []
+    /// Its tiles (BrowserTiles.swift), parked with them.
+    var tiles: TabTiles? = nil
     /// The shared pins parked (SharedPins.swift): the order they all stand
     /// in, one gone along with a call among them.
     var order: [Tab.ID]? = nil
@@ -778,7 +780,7 @@ extension Browser {
         // before anything of the switch is written for SwiftUI (PageStills).
         let visit = carryHome.map { $0 != id && id != Space.mailID } ?? false
         if !visit, let row = parked[id], let front = row.tabs.first(where: { $0.id == row.active }),
-           !row.pairs.contains(where: { $0.contains(front.id) }) {
+           !row.pairs.contains(where: { $0.contains(front.id) }), row.tiles?.ids.contains(front.id) != true {
             showEarly(front)
         }
         // The strip's turn sets off now, from its picture, with the page put
@@ -844,6 +846,10 @@ extension Browser {
             // Pairs go with the row their two tabs are in.
             let gone = Set(leaving.map(\.id))
             let leavingPairs = pairs.filter { gone.contains($0.first) && gone.contains($0.second) }
+            // Tiles stay with the row too, unless every one goes along.
+            let leavingTiles = tiles.flatMap { group in
+                group.ids.allSatisfy { id in staying.contains { $0.id == id } } ? nil : group
+            }
             let visited = visitFronts.removeValue(forKey: spaceID)
             writeRow(leaving, active: visited ?? activeID, space: spaceID, pairs: leavingPairs)
             // Parked as it is: music keeps playing in the space you left, as
@@ -853,7 +859,7 @@ extension Browser {
             // With none in front, or one that goes along (an agent's, a
             // call), it is left with none, not on its first tab.
             let left = visited ?? (leaving.contains { $0.id == activeID } || onShared ? activeID : nil)
-            parked[spaceID] = Parked(tabs: leaving, active: left, pairs: leavingPairs)
+            parked[spaceID] = Parked(tabs: leaving, active: left, pairs: leavingPairs, tiles: leavingTiles)
             // Pairs pinned as one among the shared pins go with them, along
             // or aside (PinPairs.swift).
             let both = { (row: [Tab], pair: Pair) in row.contains { $0.id == pair.first } && row.contains { $0.id == pair.second } }
@@ -861,6 +867,8 @@ extension Browser {
             let asidePairs = pairs.filter { both(aside, $0) }
             if !toShowing, fromShowing || !aside.isEmpty { parkShared(aside, order: pinOrder, leaving: fromShowing ? spaceID : nil, pairs: asidePairs) }
             pairs = []
+            // Before the row goes, which would end them (reconcileTiles).
+            if leavingTiles != nil { tiles = nil }
 
             keepPaint()
             rowTurning = true
@@ -1230,6 +1238,7 @@ extension Browser {
         showRow(row, active: front)
         pairs = back.pairs
         if !pairs.isEmpty { keepPairs() }
+        bringBackTiles(back.tiles)
         restage()
         if let active, active.asleep { active.wake() }
         if let active { wakePartner(of: active) }

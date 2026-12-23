@@ -266,6 +266,7 @@ enum Command: String, CaseIterable {
     case savePageMarkdown, captureFullPage, capturePortrait, keepPeek, splitPeek, closePeek, smallWindow
     case fullScreen, undoBrowserAction, showChat, hideChat, takeOverAgent, handBackAgent, stopAgent
     case muteCall, unmuteCall, joinMeeting, openMeetingThread, inspectElement, errorsAndNetwork, measurePage
+    case tileThreeTabs, tileFourTabs, separateTiledTabs
     case focusOtherHalf, swapHalves, developerPanel, showFullURL, showSiteURL, lightTheme, darkTheme
     case systemTheme, shortcuts, importBrowser, copyDiagnostics, tab1, tab2, tab3
     case tab4, tab5, tab6, tab7, tab8, lastTab
@@ -874,7 +875,7 @@ enum Command: String, CaseIterable {
         // From a new tab, beside the page it was opened from; from a page,
         // a new tab beside it. Never a third.
         case .splitView:
-            guard let tab = browser.active, browser.pair(of: tab.id) == nil, browser.splitFits else { return false }
+            guard !browser.showingTiles, let tab = browser.active, browser.pair(of: tab.id) == nil, browser.splitFits else { return false }
             return !tab.isBlank || browser.splitNeighbor != nil
         case .separate: return browser.pair(of: browser.activeID) != nil
         case .arcBoosts: return ArcBoosts.available

@@ -2204,7 +2204,7 @@ extension Browser {
                 }
             }
         } else {
-            parked[space] = Parked(tabs: row, active: nextActive, pairs: newPairs)
+            parked[space] = Parked(tabs: row, active: nextActive, pairs: newPairs, tiles: parked[space]?.tiles)
         }
         writeRow(row, active: onScreen ? activeID : nextActive, space: space, pairs: newPairs, now: true)
     }
