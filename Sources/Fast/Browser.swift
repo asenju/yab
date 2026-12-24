@@ -7275,6 +7275,11 @@ final class Browser: NSObject, ObservableObject, Relaying {
             // Each tile already shows its zoom. A window-wide notice covers
             // the controls of the top-right page.
             guard let self, !self.isTiled(tab.id) else { return }
+            if let page = tab.builtPage as? ChromiumPage, let host = tab.address?.host() {
+                for other in BrowserWindows.shared.browsers.flatMap(\.everyTab) where other !== tab && other.address?.host() == host {
+                    other.siteZoomed(to: page.pageZoom, in: page.profile)
+                }
+            }
             let percent = Int((value * 100).rounded())
             guard percent != zoomShown else { return }
             let mark = percent == 100 ? "magnifyingglass"

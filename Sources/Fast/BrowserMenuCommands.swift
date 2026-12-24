@@ -96,6 +96,7 @@ struct SplitMenuCommands: View {
         }
         .disabled(!browser.splitShown)
         Divider()
+        tileAction(.tileTwoTabs)
         tileAction(.tileThreeTabs)
         tileAction(.tileFourTabs)
         tileAction(.separateTiledTabs)

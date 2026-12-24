@@ -5,10 +5,11 @@ import Testing
 @MainActor @Suite(.serialized)
 struct TabTilesTests {
     @Test func framesContainEveryPaneAndDividerExactlyOnce() {
-        for count in 3...4 {
+        for count in 2...4 {
             let ids = (0..<count).map { _ in UUID() }
             let layouts = TilePattern.available(count)
-            #expect(layouts.count >= 4)
+            #expect(layouts.count >= (count == 2 ? 2 : 4))
+            #expect(layouts.contains(TabTiles(ids: ids).pattern))
             for pattern in layouts {
                 for size in [CGSize.zero, CGSize(width: 15, height: 7), CGSize(width: 1267, height: 807)] {
                     let bounds = CGRect(origin: CGPoint(x: 15, y: 33), size: size)
@@ -84,6 +85,23 @@ struct TabTilesTests {
         #expect(browser.tiles == nil)
         #expect(browser.stages.compactMap { $0 } == [tabs[0].id])
         #expect(browser.tabs.count == 3)
+    }
+
+    /// Picked tabs go straight into the layout chosen in their menu, and into
+    /// another one when they are picked again.
+    @Test(arguments: 2...4) func pickedTabsTileInTheLayoutChosen(count: Int) {
+        acrossSpaces { browser, _, _, tabs in
+            for pattern in TilePattern.available(count) {
+                browser.activeID = tabs[0].id
+                browser.extend(to: tabs[count - 1])
+                #expect(browser.canTileTabs(count))
+                browser.tileTabs(count, as: pattern)
+                #expect(!browser.several)
+                #expect(browser.visibleTiles?.pattern == pattern)
+                #expect(browser.tiles?.ids == tabs.prefix(count).map(\.id))
+                #expect(browser.stages.compactMap { $0 }.count == count)
+            }
+        }
     }
 
     /// Three or four tiles in a space of their own, and a second space to go

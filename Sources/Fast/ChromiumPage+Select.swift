@@ -16,7 +16,8 @@ extension ChromiumPage {
         selectMenu?.cancelTracking()
         let menu = NSMenu()
         menu.autoenablesItems = false
-        let size = p["fontSize"]?.number ?? 0
+        // Said at the zoom of the site, not a tile's own.
+        let own = ownZoom, size = (p["fontSize"]?.number ?? 0) * own
         if size > 0 { menu.font = .menuFont(ofSize: size) }
         for (index, row) in rows.enumerated() {
             guard case .object(let item) = row else { continue }
@@ -38,7 +39,7 @@ extension ChromiumPage {
         let picker = SelectChoice()
         for entry in menu.items where entry.action != nil { entry.target = picker }
         let selected = Int(p["selected"]?.number ?? -1)
-        let x = p["x"]?.number ?? 0, y = p["y"]?.number ?? 0, h = p["height"]?.number ?? 0
+        let x = p["x"]?.number ?? 0, y = p["y"]?.number ?? 0, h = (p["height"]?.number ?? 0) * own
         // Root-page DIP has a top-left origin; this view is not flipped.
         let anchor = NSPoint(x: x, y: bounds.height - y - h)
         selectMenu = menu

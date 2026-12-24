@@ -23,6 +23,17 @@ final class ChromiumPage: YabTextCheckingView, PageHandle, PageAudioControl {
     var lastInput: TimeInterval?
     var pageZoom: CGFloat = 1 { didSet { applyZoom() } }
     var magnification: CGFloat = 1 { didSet { applyZoom() } }
+    /// Chromium has one zoom for a site, and draws every tab of it at that.
+    /// A tile's zoom is its own: this is what its site has, left as it is,
+    /// and the tile is drawn at the rest (`ownZoom`). Nil for any other tab.
+    var siteZoom: CGFloat?
+    /// What Chromium is told the site's zoom is.
+    var sharedZoom: CGFloat { siteZoom ?? pageZoom * magnification }
+    /// What a tile is drawn at over that, 1 for any other tab and in device
+    /// mode, which has a size and scale of its own.
+    var ownZoom: Double {
+        emulated == nil ? (Double(pageZoom * magnification / max(sharedZoom, 0.01)) * 1000).rounded() / 1000 : 1
+    }
     private(set) var contentProcess: pid_t?
     private(set) var audioMuted = false
     var gpuProcess: pid_t? { nil }
@@ -1564,7 +1575,8 @@ final class ChromiumPage: YabTextCheckingView, PageHandle, PageAudioControl {
         let screen = NSScreen.main
         let stage = Self.lastStage ?? (screen?.visibleFrame.size ?? bounds.size, Double(screen?.backingScaleFactor ?? 1))
         return ChromiumResize.Geometry(size: placed ? bounds.size : stage.size, scale: window.map { Double($0.backingScaleFactor) } ?? stage.scale,
-                                       visible: window != nil && !isHiddenOrHasHiddenAncestor, covered: windowCovered)
+                                       visible: window != nil && !isHiddenOrHasHiddenAncestor, covered: windowCovered,
+                                       own: ownZoom, page: surfaceOwner.map { [$0.generation, $0.renderer] } ?? [])
     }
     /// Minimized, on another Space, or all under other windows: Chrome tells
     /// such a page it is hidden (WebContentsViewCocoa updateWebContentsVisibility),
@@ -1613,10 +1625,11 @@ final class ChromiumPage: YabTextCheckingView, PageHandle, PageAudioControl {
     private func acceptSurfaceOwner(_ p: [String: JSONValue]) {
         if let generation = p["generation"]?.number {
             surfaceOwner = (generation, p["renderer"]?.number ?? 0)
+            if ownZoom != 1 { syncGeometry() }
         }
         guard case .bool(let shown)? = p["visible"], let sent = sentGeometry, !geometryQueued,
               shown != (sent.visible && !sent.covered) else { return }
-        sentGeometry = ChromiumResize.Geometry(size: sent.size, scale: sent.scale, visible: shown, covered: false)
+        sentGeometry = ChromiumResize.Geometry(size: sent.size, scale: sent.scale, visible: shown, covered: false, own: sent.own, page: sent.page)
         syncGeometry()
     }
     private func resetGeometry() {
@@ -1656,9 +1669,25 @@ final class ChromiumPage: YabTextCheckingView, PageHandle, PageAudioControl {
     }
     private func sendGeometry(_ core: YabCoreClient, _ id: String, _ geometry: ChromiumResize.Geometry) async throws {
         // A page only shown or hidden keeps its size: showing it is one trip.
-        if geometry.size != sentGeometry?.size || geometry.scale != sentGeometry?.scale {
+        let own = geometry.own, sentOwn = sentGeometry?.own ?? 1
+        if geometry.size != sentGeometry?.size || geometry.scale != sentGeometry?.scale || own != sentOwn || geometry.page != sentGeometry?.page {
             await pastPictureTaken()
             let token = resizeState.request(geometry)
+            // Laid out at the tile's size over its own zoom and drawn that
+            // much larger, as zoom does. It takes the view to the size laid
+            // out at too, so the tile's size is sent after it, never before:
+            // and a window told the size it has already leaves the view as it
+            // is, so one that didn't change is a point taller for a moment.
+            if own != 1 || sentOwn != 1, emulated == nil {
+                _ = try await core.request("page.emulate", params: ["tab": .string(id),
+                    "width": .number(own == 1 ? 0 : ceil(geometry.size.width / own)),
+                    "height": .number(own == 1 ? 0 : ceil(geometry.size.height / own)),
+                    "scale": .number(own), "mobile": .bool(false), "userAgent": .string("")])
+                if geometry.size == sentGeometry?.size ?? geometry.size {
+                    _ = try await core.request("tab.resize", params: ["tab": .string(id), "width": .number(geometry.size.width),
+                        "height": .number(geometry.size.height + 1), "scale": .number(geometry.scale)])
+                }
+            }
             if Store.testing { StageView.mark("fullscreen.resizeSend", ["tab": id, "serial": token,
                 "size": [Double(geometry.size.width), Double(geometry.size.height)]]) }
             let result = try await core.request("tab.resize", params: ["tab": .string(id), "serial": .string(token),
@@ -1690,7 +1719,7 @@ final class ChromiumPage: YabTextCheckingView, PageHandle, PageAudioControl {
         sentGeometry = geometry
         if geometry.visible { let waiters = shownWaiters; shownWaiters = []; waiters.forEach { $0() } }
     }
-    private func syncGeometry() {
+    func syncGeometry() {
         guard remoteID != nil, !retired else { return }
         desiredGeometry = currentGeometry
         // Queued after the resize: the helper sets the window's bottom left
@@ -1731,7 +1760,8 @@ final class ChromiumPage: YabTextCheckingView, PageHandle, PageAudioControl {
         if turn == geometryTurn { geometryQueued = false }
     }
     private func applyZoom() {
-        command("page.zoom", ["factor": .number(Double(pageZoom * magnification))])
+        command("page.zoom", ["factor": .number(Double(sharedZoom))])
+        syncGeometry()
     }
 
     func evaluate(_ script: PageCode, in world: PageWorld, frame: PageFrame?, gesture: Bool,
@@ -1815,6 +1845,10 @@ final class ChromiumPage: YabTextCheckingView, PageHandle, PageAudioControl {
             if pastPicture == picture { pastPicture = nil }
         }
     }
+    /// Any picture Chromium draws again of a tile zoomed on its own is such a
+    /// one too: it is taken at 100%, at the size laid out at. Two at once, or
+    /// one as a zoom was sent, left the tile drawn like that.
+    private var drawnAtOwnZoom: Bool { ownZoom != 1 || (sentGeometry?.own ?? 1) != 1 }
     func snapshot(_ shot: PageShot, done: @escaping @MainActor (NSImage?, Error?) -> Void) {
         let asked = bounds.size
         Task { @MainActor in
@@ -1837,7 +1871,9 @@ final class ChromiumPage: YabTextCheckingView, PageHandle, PageAudioControl {
                 guard !beyond || shot.past(asked) else { throw PageShotFailed() }
                 // What is on screen now: copied from the page's surface, not
                 // drawn again for it (YabCore page_snapshot.inc, CEF 0118).
-                if !shot.afterUpdates, !beyond, format == "jpeg" { parameters["surface"] = .bool(true) }
+                // A zoomed tile's small one always is, or the tile would show
+                // at 100% for a moment as each page arrives in it.
+                if !shot.afterUpdates || drawnAtOwnZoom, !beyond, format == "jpeg" { parameters["surface"] = .bool(true) }
                 if beyond {
                     let at = (try await run("[window.scrollX, window.scrollY]", in: .yab, gesture: false)) as? [Double] ?? [0, 0]
                     let z = max(zoom * magnify, 0.01), height = rect.height / z
@@ -1846,10 +1882,15 @@ final class ChromiumPage: YabTextCheckingView, PageHandle, PageAudioControl {
                                                   "scale": .number(min(1, 16_000 / max(height * (window?.backingScaleFactor ?? 2), 1)))])
                 }
                 await pastPictureTaken()
+                while drawnAtOwnZoom, geometryQueued, !retired {
+                    await tail?.value
+                    await Task.yield()
+                    await pastPictureTaken()
+                }
                 guard !retired, remoteID == id, bounds.size == size else { throw PageShotFailed() }
                 let request = parameters
                 let picture = Task { @MainActor in try await core.request("page.snapshot", params: request) }
-                if beyond {
+                if beyond || drawnAtOwnZoom {
                     pastPicture = picture
                     await pastPictureTaken()
                 }

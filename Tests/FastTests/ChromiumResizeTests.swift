@@ -29,6 +29,19 @@ struct ChromiumResizeTests {
         #expect(!retina.changesVisibility(from: shown), "A display scale change is geometry too")
     }
 
+    @Test func aZoomedTileIsSizedAgainForItsZoomAndForEachPage() {
+        func geometry(own: Double, page: [Double]) -> ChromiumResize.Geometry {
+            .init(size: CGSize(width: 600, height: 400), scale: 2, visible: true, own: own, page: page)
+        }
+        let zoomed = geometry(own: 1.2, page: [3, 501])
+        #expect(zoomed != geometry(own: 1.5, page: [3, 501]))
+        #expect(zoomed != geometry(own: 1, page: [3, 501]))
+        #expect(zoomed != geometry(own: 1.2, page: [4, 501]), "Another page can come with a view that is not the tile's size")
+        #expect(zoomed == geometry(own: 1.2, page: [3, 501]))
+        #expect(geometry(own: 1, page: [3, 501]) == geometry(own: 1, page: [4, 502]), "Any other tab is not sized again by going to a page")
+        #expect(!zoomed.changesVisibility(from: geometry(own: 1, page: [])))
+    }
+
     private func surface(_ width: Double = 800, _ height: Double = 600, context: Double = 7) -> [String: JSONValue] {
         ["contextId": .number(context), "width": .number(width), "height": .number(height), "source": .string("cefCallback")]
     }

@@ -146,7 +146,9 @@ extension ChromiumPage {
               let w = rect["width"]?.number, let h = rect["height"]?.number,
               [x, y, w, h].allSatisfy(\.isFinite), w >= 0, h > 0 else { return .zero }
         // Root-page DIP has a top-left origin; this view is not flipped.
-        let local = NSRect(x: x, y: bounds.height - y - h, width: max(1, w), height: max(1, h))
+        // Said at the zoom of the site, not a tile's own.
+        let own = ownZoom
+        let local = NSRect(x: x * own, y: bounds.height - (y + h) * own, width: max(1, w * own), height: max(1, h * own))
         return window.convertToScreen(convert(local, to: nil))
     }
 }

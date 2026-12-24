@@ -8,9 +8,23 @@ enum TilePattern: String, CaseIterable, Equatable {
     case top = "Main on Top"
     case bottom = "Main on Bottom"
     case columns = "Columns"
+    case rows = "Rows"
 
     static func available(_ count: Int) -> [Self] {
-        allCases.filter { $0 != .grid || count == 4 }
+        // Two have no main one: beside it is Columns, under it is Rows.
+        count == 2 ? [.columns, .rows] : allCases.filter { $0 != .grid || count == 4 }
+    }
+
+    var symbol: String {
+        switch self {
+        case .grid: "rectangle.split.2x2"
+        case .left: "rectangle.lefthalf.filled"
+        case .right: "rectangle.righthalf.filled"
+        case .top: "rectangle.tophalf.filled"
+        case .bottom: "rectangle.bottomhalf.filled"
+        case .columns: "rectangle.split.2x1"
+        case .rows: "rectangle.split.1x2"
+        }
     }
 }
 
@@ -23,7 +37,7 @@ struct TabTiles: Equatable {
 
     init(ids: [UUID]) {
         self.ids = ids
-        pattern = ids.count == 4 ? .grid : .left
+        pattern = ids.count == 4 ? .grid : ids.count == 2 ? .columns : .left
     }
 
     struct Handle {
@@ -81,8 +95,8 @@ struct TabTiles: Equatable {
         case .grid:
             let rows = divide(bounds, columns: false, count: 2)
             cells = rows.flatMap { divide($0, columns: true, count: 2) }
-        case .columns:
-            cells = divide(bounds, columns: true, count: ids.count)
+        case .columns, .rows:
+            cells = divide(bounds, columns: pattern == .columns, count: ids.count)
         case .left, .right, .top, .bottom:
             let side = pattern == .left || pattern == .right
             let main = pattern == .right || pattern == .bottom ? 1 : 0

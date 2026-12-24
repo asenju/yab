@@ -1,5 +1,12 @@
 import AppKit
 
+extension Command {
+    /// The command that tiles this many tabs.
+    static func tile(_ count: Int) -> Command? {
+        [2: .tileTwoTabs, 3: .tileThreeTabs, 4: .tileFourTabs][count]
+    }
+}
+
 extension Browser {
     func isTiled(_ id: Tab.ID) -> Bool { tiles?.ids.contains(id) == true }
 
@@ -13,7 +20,7 @@ extension Browser {
     /// An explicit selection is exact. Otherwise start from the current tab,
     /// take neighbors to the right, then fill from its left.
     private func tileCandidates(_ count: Int) -> [Tab] {
-        guard (3...4).contains(count), tabs.count >= count,
+        guard (2...4).contains(count), tabs.count >= count,
               !inMail, !splitBook.frozen, !splitting, !splitHeld,
               let active, let start = tabs.firstIndex(where: { $0 === active }) else { return [] }
         func eligible(_ tab: Tab) -> Bool {
@@ -42,7 +49,8 @@ extension Browser {
         !tileCandidates(count).isEmpty
     }
 
-    func tileTabs(_ count: Int) {
+    /// In `pattern`, or in the usual one for that many.
+    func tileTabs(_ count: Int, as pattern: TilePattern? = nil) {
         let selected = tileCandidates(count)
         guard selected.count == count else { return }
         let ids = selected.map(\.id)
@@ -51,6 +59,7 @@ extension Browser {
         if tiles?.ids != ids {
             setTiles(TabTiles(ids: ids), previous: tabs)
         }
+        if let pattern { arrangeTiles(pattern) }
         for tab in selected {
             if !tab.wake(), tab.builtPage != nil { tab.revive() }
             tab.touch()

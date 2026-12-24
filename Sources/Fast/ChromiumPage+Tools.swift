@@ -49,5 +49,7 @@ extension ChromiumPage {
         let mobile = device?.userAgent?.contains("Mobile") == true
         command("page.emulate", ["width": .number(Double(device?.width ?? 0)), "height": .number(Double(device?.height ?? 0)),
                               "scale": .number(Double(scale)), "mobile": .bool(mobile), "userAgent": .string(device?.userAgent ?? "")])
+        // A tile's own zoom goes while a device is shown, and comes back after.
+        syncGeometry()
     }
 }

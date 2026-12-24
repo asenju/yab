@@ -3156,10 +3156,13 @@ struct TabMenu: View {
         let n = group.count
         let loose = group.filter { $0.pin == nil && !$0.isBlank }.count
         let kept = group.filter(\.kept).count
-        if n == 3 || n == 4 {
-            let command: Command = n == 3 ? .tileThreeTabs : .tileFourTabs
-            Button(command.title, mark: command.symbol) { command.run(in: browser) }
-                .disabled(!command.available(in: browser))
+        if let command = Command.tile(n) {
+            Menu(command.title, mark: command.symbol) {
+                ForEach(TilePattern.available(n), id: \.self) { pattern in
+                    Button(pattern.rawValue, mark: pattern.symbol) { browser.tileTabs(n, as: pattern) }
+                }
+            }
+            .disabled(!command.available(in: browser))
         }
         if loose > 0 {
             Button(loose == 1 ? "Pin" : "Pin \(loose) Tabs", mark: "pin") { browser.pin(group) }.shortcut(.pin)

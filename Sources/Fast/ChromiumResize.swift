@@ -11,6 +11,11 @@ struct ChromiumResize {
         /// In its place in a window nobody can see: hidden from the page,
         /// though the stage still counts it as shown (ChromiumPage.windowCovered).
         var covered = false
+        /// How much larger than its site's zoom a tile is drawn (ChromiumPage.ownZoom).
+        var own = 1.0
+        /// The page a tile with a zoom of its own shows: the next one can come
+        /// with a view of the size it is laid out at, not the tile's.
+        var page: [Double] = []
 
         /// Resizing a visible page does not show it again. In particular,
         /// sidebar animation must not run the helper's show/restore path
@@ -19,8 +24,10 @@ struct ChromiumResize {
             visible != previous?.visible || covered != previous?.covered
         }
 
-        init(size: CGSize, scale: Double, visible: Bool, covered: Bool = false) {
+        init(size: CGSize, scale: Double, visible: Bool, covered: Bool = false, own: Double = 1, page: [Double] = []) {
             self.covered = covered
+            self.own = own
+            self.page = own == 1 ? [] : page
             self.size = CGSize(width: min(16384, max(1, ceil(size.width))),
                                height: min(16384, max(1, ceil(size.height))))
             self.scale = scale

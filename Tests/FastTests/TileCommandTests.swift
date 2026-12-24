@@ -4,7 +4,7 @@ import Testing
 
 @MainActor @Suite(.serialized)
 struct TileCommandTests {
-    @Test(arguments: [3, 4])
+    @Test(arguments: [2, 3, 4])
     func tileSelectionAndSeparateInTheCommandField(count: Int) {
         _ = NSApplication.shared
         let window = UUID()
@@ -40,7 +40,7 @@ struct TileCommandTests {
         browser.splitBook.place = CGRect(x: 0, y: 0, width: 1440, height: 900)
         browser.lay(tabs)
         browser.activeID = tabs[0].id
-        let tile: Command = count == 3 ? .tileThreeTabs : .tileFourTabs
+        let tile = Command.tile(count)!
         let other: Command = count == 3 ? .tileFourTabs : .tileThreeTabs
         #expect(!Command.separateTiledTabs.available(in: browser))
         browser.extend(to: tabs[count - 1])

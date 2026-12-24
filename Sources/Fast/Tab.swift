@@ -335,6 +335,7 @@ final class Tab: ObservableObject, Identifiable, Relaying {
         made.stateEvents = self
         if made.engine == .chromium {
             let factor = preferredPageZoom
+            (made as? ChromiumPage)?.siteZoom = usesTiledZoom ? sitePageZoom : nil
             if abs(made.pageZoom - factor) > 0.004 { made.pageZoom = factor }
             zoom = factor
         }
@@ -1262,8 +1263,9 @@ final class Tab: ObservableObject, Identifiable, Relaying {
     /// Outside the layout, resume the current site's saved preference.
     @ObservationIgnored private var usesTiledZoom = false
 
-    private var preferredPageZoom: CGFloat {
-        if usesTiledZoom { return zoom }
+    private var preferredPageZoom: CGFloat { usesTiledZoom ? zoom : sitePageZoom }
+
+    private var sitePageZoom: CGFloat {
         guard address?.scheme?.hasPrefix("http") == true else { return 1 }
         return CGFloat(PageAppearance.zoom(host: address?.host(), privatePage: shy))
     }
@@ -1274,6 +1276,7 @@ final class Tab: ObservableObject, Identifiable, Relaying {
             // Do not wake a tab just to add it to the layout.
             let current = builtPage?.pageZoom ?? preferredPageZoom
             if current != zoom { zoom = current }
+            (builtPage as? ChromiumPage)?.siteZoom = current
         }
         usesTiledZoom = enabled
         if !enabled, builtPage != nil { applyRememberedZoom() }
@@ -1297,9 +1300,22 @@ final class Tab: ObservableObject, Identifiable, Relaying {
             PageFamilies.apply(fonts, to: web.configuration.preferences)
         }
         let kept = preferredPageZoom
-        guard abs(kept - handle.pageZoom) > 0.004 else { return }
+        let chromium = handle as? ChromiumPage
+        chromium?.siteZoom = usesTiledZoom ? sitePageZoom : nil
+        // Chromium keeps a zoom for each site, so the one just come to may
+        // have another than this tab last asked for: always sent there.
+        guard abs(kept - handle.pageZoom) > 0.004 || chromium?.committedURL != nil else { return }
         handle.pageZoom = kept
-        zoom = kept
+        if zoom != kept { zoom = kept }
+    }
+
+    /// Another tab of this site was zoomed to `value`, which draws every tab
+    /// of it in that Chromium profile at that: this one says so too, or, a
+    /// tile, stays at its own.
+    func siteZoomed(to value: CGFloat, in profile: String) {
+        guard let chromium = builtPage as? ChromiumPage, chromium.profile == profile else { return }
+        if usesTiledZoom { chromium.siteZoom = value } else { zoom = value }
+        chromium.pageZoom = zoom
     }
 
     /// How much bigger the page is being drawn. Not a magnifying glass over
