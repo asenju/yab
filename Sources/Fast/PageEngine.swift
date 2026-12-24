@@ -354,6 +354,12 @@ struct PageShot {
     func keeps(scroll before: Double?, _ after: Double?) -> Bool {
         before == after || (scrollMayMove && rect == nil)
     }
+
+    /// Whether this shot takes in some of the document past a view of `size`.
+    func past(_ size: CGSize) -> Bool {
+        guard let rect else { return false }
+        return !CGRect(origin: .zero, size: size).insetBy(dx: -1, dy: -1).contains(rect)
+    }
 }
 
 /// One key as both ways need it: the event's key code and characters

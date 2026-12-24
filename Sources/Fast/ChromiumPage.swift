@@ -105,6 +105,8 @@ final class ChromiumPage: YabTextCheckingView, PageHandle, PageAudioControl {
     /// The last whole picture of the page as shown, still encoded, for a
     /// moment (`recentWholePicture`).
     private var recentWhole: RecentWhole?
+    /// The picture past the view being taken, see `pastPictureTaken`.
+    private var pastPicture: Task<JSONValue, Error>?
     private var scriptTarget: URL?
     private var lastReadiness: [String: Any] = [:]
     private var lastLoadError: [String: Any] = [:]
@@ -1655,6 +1657,7 @@ final class ChromiumPage: YabTextCheckingView, PageHandle, PageAudioControl {
     private func sendGeometry(_ core: YabCoreClient, _ id: String, _ geometry: ChromiumResize.Geometry) async throws {
         // A page only shown or hidden keeps its size: showing it is one trip.
         if geometry.size != sentGeometry?.size || geometry.scale != sentGeometry?.scale {
+            await pastPictureTaken()
             let token = resizeState.request(geometry)
             if Store.testing { StageView.mark("fullscreen.resizeSend", ["tab": id, "serial": token,
                 "size": [Double(geometry.size.width), Double(geometry.size.height)]]) }
@@ -1801,7 +1804,19 @@ final class ChromiumPage: YabTextCheckingView, PageHandle, PageAudioControl {
         if result["absent"] == .bool(true) { return nil }
         return try JSONSerialization.jsonObject(with: JSONEncoder().encode(result["value"]), options: [.fragmentsAllowed])
     }
+    /// For a picture past the view Chromium lays the page out at a size of its
+    /// own, and gives back the one it found. Another begun meanwhile finds that
+    /// size and gives it back last, and a resize meanwhile is undone: the page
+    /// kept a size that was not its view's, through reloads too (a tile cut off
+    /// at its old height). So nothing else touches its size until it is taken.
+    private func pastPictureTaken() async {
+        while let picture = pastPicture {
+            _ = await picture.result
+            if pastPicture == picture { pastPicture = nil }
+        }
+    }
     func snapshot(_ shot: PageShot, done: @escaping @MainActor (NSImage?, Error?) -> Void) {
+        let asked = bounds.size
         Task { @MainActor in
             do {
                 await tail?.value
@@ -1816,7 +1831,10 @@ final class ChromiumPage: YabTextCheckingView, PageHandle, PageAudioControl {
                 var parameters: [String: JSONValue] = ["tab": .string(id), "document": proof, "format": .string(format)]
                 // Past the view: the renderer draws that part of the document
                 // for this picture, as a Chromium browser's full-page capture does.
-                let beyond = !CGRect(origin: .zero, size: size).insetBy(dx: -1, dy: -1).contains(rect)
+                let beyond = shot.past(size)
+                // In view when it was asked for, and the view has shrunk since
+                // (a tab tiled as its tone is looked at): not the part meant.
+                guard !beyond || shot.past(asked) else { throw PageShotFailed() }
                 // What is on screen now: copied from the page's surface, not
                 // drawn again for it (YabCore page_snapshot.inc, CEF 0118).
                 if !shot.afterUpdates, !beyond, format == "jpeg" { parameters["surface"] = .bool(true) }
@@ -1827,7 +1845,15 @@ final class ChromiumPage: YabTextCheckingView, PageHandle, PageAudioControl {
                                                   "width": .number(rect.width / z), "height": .number(height),
                                                   "scale": .number(min(1, 16_000 / max(height * (window?.backingScaleFactor ?? 2), 1)))])
                 }
-                let value = try await core.request("page.snapshot", params: parameters)
+                await pastPictureTaken()
+                guard !retired, remoteID == id, bounds.size == size else { throw PageShotFailed() }
+                let request = parameters
+                let picture = Task { @MainActor in try await core.request("page.snapshot", params: request) }
+                if beyond {
+                    pastPicture = picture
+                    await pastPictureTaken()
+                }
+                let value = try await picture.value
                 // Yab's own copy of the scroll lags the page's by a report
                 // (at most every 100 ms, from a frame): one landing while an
                 // agent's picture was drawn failed it, though the picture
@@ -1961,6 +1987,8 @@ final class ChromiumPage: YabTextCheckingView, PageHandle, PageAudioControl {
             do {
                 let (core, id) = try await self.endpoint()
                 guard self.operationEpoch == epoch, !self.retired, ChromiumProcess.shared.isCurrent(core) else { return }
+                // Not at the size a picture past the view has it at.
+                guard self.pastPicture == nil else { throw PageShotFailed() }
                 // As it is shown: copied from its surface where the helper can.
                 // A still's pixels as they are, through shared memory, not a JPEG.
                 let params: [String: JSONValue] = ["tab": .string(id), "format": .string(format), "surface": .bool(!shot.afterUpdates),
