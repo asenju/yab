@@ -194,8 +194,8 @@ final class PageSnippets: ObservableObject {
     func key(_ event: NSEvent, browser: Browser) -> Bool {
         guard let now = call, !browser.fieldShowing,
               event.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty,
-              let tab = browser.active, tab.id == now.tab || browser.peeking?.id == now.tab,
-              let web = (browser.peeking?.id == now.tab ? browser.peeking : tab)?.builtPage, event.window === web.window else { return false }
+              let web = [browser.peeking, browser.active, browser.webPanel.focused ? browser.webPanel.tab : nil]
+                  .compactMap({ $0 }).first(where: { $0.id == now.tab })?.builtPage, event.window === web.window else { return false }
         switch event.keyCode {
         case 125: move(1)
         case 126: move(-1)

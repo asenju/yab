@@ -1570,7 +1570,7 @@ final class Extensions: NSObject, ObservableObject {
             for pageKey in Array(panelPages[key, default: [:]].keys)
                 where panelPages[key]?[pageKey]?.id == id {
                 guard let page = panelPages[key]?.removeValue(forKey: pageKey) else { continue }
-                page.browser?.panelExtension = nil
+                if page.browser?.panelExtension == id { page.browser?.panelExtension = nil }
                 controller.didCloseTab(page, windowIsClosing: false)
             }
         }

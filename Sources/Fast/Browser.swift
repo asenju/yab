@@ -107,6 +107,7 @@ final class Browser: NSObject, ObservableObject, Relaying {
     /// on screen, and the rows of the others, parked as they were left.
     var spaces: [Space] = Spaces.read() {
         willSet { relay.send(\.spaces, newValue) }
+        didSet { webPanel.forgetMissingSpace(in: spaces) }
     }
     /// What the field searches with: the space on screen's own engine, or
     /// Settings › Search's while it has none (Space.search).
@@ -2710,6 +2711,8 @@ final class Browser: NSObject, ObservableObject, Relaying {
 
     /// ⇧⌘2: a part of the page, framed and on the clipboard (Capture.swift).
     @ObservationIgnored private(set) lazy var capture = Capture(self)
+    /// The site docked beside the page (WebPanel.swift).
+    @ObservationIgnored private(set) lazy var webPanel = WebPanel(of: self)
 
     /// ⌘A's offer on a page: copy it, as Markdown, or as a file for an
     /// agent (PageCopy.swift). Not published, for the same reason.
@@ -7587,6 +7590,9 @@ final class Browser: NSObject, ObservableObject, Relaying {
                 if case .command(.closeTab) = thing.0.kind, closesWindowOnCloseTab { return nil }
                 // Rank the sensitive import separately from Return's choice.
                 if case .command(.importYabPasswords) = thing.0.kind { return nil }
+                // A search for "web" or "dock" should not open the column.
+                if case .command(let panel) = thing.0.kind, panel == .openWebPanel || panel == .showWebPanel,
+                   !calledByName(thing.0, text) { return nil }
                 // One that acts leads only when called by its whole name,
                 // "site controls": a start of it, "clo", is not yet meant.
                 if case .command(let command) = thing.0.kind, !command.opens(in: self),
@@ -9124,7 +9130,11 @@ extension Browser {
         // space. Peek shares outside storage with Small Window, but is
         // not one: its links must not acquire a separate little window.
         // Scripted popups still take their window and keep their opener.
-        let peekLink = parent != nil && parent === peeking && action.kind == .linkActivated && !popup
+        // Nor is the web panel.
+        let peekLink = parent != nil && (parent === peeking || parent === webPanel.tab) && action.kind == .linkActivated && !popup
+        if let parent, parent === webPanel.tab, !popup, action.kind == .linkActivated || menuForeground != nil,
+           let url = action.request.url,
+           routePageLink(url, from: parent, foreground: menuForeground ?? modifiedForeground ?? true) { reply(nil); return }
         // A plain target=_blank link stays in Small Window, as Little
         // Arc does, so Back uses that window's own history. Explicit new
         // tabs still go to the row; any other window the page opens, a
@@ -9332,6 +9342,7 @@ extension Browser {
     @discardableResult
     func closePeekTab(_ tab: Tab) -> Bool {
         guard !isLive(tab) else { return false }
+        if tab === webPanel.tab { webPanel.close(); return true }
         if peeking === tab {
             closePeek()
             return true

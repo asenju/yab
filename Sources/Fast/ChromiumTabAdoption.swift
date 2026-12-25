@@ -24,7 +24,7 @@ import YabCoreClient
         let extensionWindow = isExtensionWindow(event.params)
         let pageWindow = isPageWindow(event.params) && !anchor.bench
         if event.params["extensionCreation"]?["requestedKind"] == .string("window"), !extensionWindow { return nil }
-        let space = browser.spaceHolding(anchor) ?? browser.spaceID
+        var space = browser.spaceHolding(anchor) ?? browser.spaceID
         guard browser.spaceID == space || browser.parked[space] != nil else { return nil }
         // CEF permits an empty target for window.open(); it is the original
         // blank document, not an invalid creation request. Normalize once,
@@ -40,6 +40,11 @@ import YabCoreClient
                               host: origin.host ?? "", port: origin.port ?? 0),
                 modifierFlags: [], buttonNumber: 0, shouldPerformDownload: false, userInitiated: source["gesture"] == .bool(true))
             guard browser.letsWindow(from: page, for: action, parent: opener) else { return nil }
+        }
+        // From the web panel: to a space with its sign-ins.
+        if !identityProvider, !extensionWindow, !pageWindow, let home = browser.webPanel.linkSpace(for: anchor) {
+            if event.params["foreground"] == .bool(false), browser.parked[home] != nil { space = home }
+            else { browser.switchSpace(to: home); space = browser.spaceID }
         }
         let configuration = Web.configuration(shy: privateMode, store: anchor.pageStore)
         let tab = Tab(shy: privateMode, bench: anchor.bench, configuration: configuration, engine: .chromium)

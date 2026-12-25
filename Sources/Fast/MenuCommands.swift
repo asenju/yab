@@ -29,6 +29,7 @@ enum MenuCommands {
         .moveToFolder, .moveOutOfFolder, .renameFolder, .newFolderInside, .ungroupFolder, .newLiveFolder,
         .pasteAndGo, .muteSite, .unmuteSite, .translatePage, .showOriginalPage, .fillForm,
         .copyPageMarkdown, .savePageMarkdown, .captureFullPage, .keepPeek, .splitPeek,
+        .openWebPanel, .showWebPanel, .hideWebPanel,
         .showChat, .hideChat, .takeOverAgent, .stopAgent, .muteCall, .unmuteCall, .joinMeeting,
         .inspectElement, .measurePage, .hideRulers,
         .lightTheme, .darkTheme, .systemTheme, .shortcuts, .addExtension, .importExtensions,
@@ -263,6 +264,14 @@ enum MenuCommands {
             when: { window($0).map { !$0.styleMask.contains(.fullScreen) } == true }) { window($0)?.toggleFullScreen(nil) }
         add(.undoBrowserAction, "Undo Last Browser Action", ["undo", "undo last action"], symbol: "yab.undo",
             when: { $0.canUndoClose(nativeEditor: false) }) { _ = $0.undoWindow() }
+        add(.openWebPanel, "Open as Web Panel", ["open in web panel", "dock page", "dock tab", "open in side panel"],
+            symbol: "sidebar.right", opens: true, when: { WebPanel.takes($0.active) }) { browser in
+                if let tab = browser.active { browser.webPanel.open(tab) }
+            }
+        add(.showWebPanel, "Show Web Panel", ["web panel", "side panel", "open last web panel"],
+            symbol: "sidebar.right", opens: true, when: { $0.webPanel.canShow }) { $0.webPanel.show() }
+        add(.hideWebPanel, "Hide Web Panel", ["put away web panel", "hide side panel"],
+            symbol: "sidebar.right", when: { $0.webPanel.front }) { $0.hideChat() }
         add(.showChat, "Show Chat", ["open chat"], symbol: "yab.chat", key: .closeChat, opens: true,
             when: { !$0.chatOpen && AIUse.chats }) { $0.moveChat(open: true) }
         add(.hideChat, "Hide Chat", symbol: "yab.chat.x", key: .closeChat, when: { $0.chatOpen }) { $0.hideChat() }

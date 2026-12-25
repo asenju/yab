@@ -98,7 +98,7 @@ extension Browser {
     /// under it, when it costs more than the page: a draft, or other tabs
     /// held in the same process.
     func askDeaf(_ tab: Tab) {
-        guard tab.deaf != nil, onScreen(tab.id), Date() >= tab.deafQuiet, !devOpen, !tab.isBlank,
+        guard tab.deaf != nil, onScreen(tab.id) || (tab === webPanel.tab && webPanel.front), Date() >= tab.deafQuiet, !devOpen, !tab.isBlank,
               tab.asks.isEmpty, let web = tab.builtPage, let pid = web.contentProcess else { return }
         var question = PageAsk(kind: .stuck, host: tab.address?.host() ?? "")
         if tab.draft {

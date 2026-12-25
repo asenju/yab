@@ -290,7 +290,7 @@ final class ChromiumSidePanel: ObservableObject {
         let front = front(in: browser)
         // A tab's left-open panel takes the column back as in a Chromium browser, but
         // never from a chat the person has there.
-        let chatting = browser.chatOpen && front == nil && browser.panelExtension == nil
+        let chatting = browser.chatOpen && front == nil && (browser.panelExtension == nil || browser.webPanel.front)
         let left = chatting ? nil : panels(in: browser).first { $0.leftOpen && $0.owner === tab }
         var options: Options?
         if left == nil, let front {

@@ -209,6 +209,8 @@ extension Browser {
             link.close()
         } else if peeking === tab {
             closePeek()
+        } else if tab === webPanel.tab {
+            webPanel.close()
         } else {
             close(tab)
         }

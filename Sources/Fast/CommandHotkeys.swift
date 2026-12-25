@@ -16,6 +16,7 @@ extension Command {
         case .allowSiteSleep: .keepSiteAwake
         case .unmuteSite: .muteSite
         case .hideChat: .showChat
+        case .hideWebPanel: .showWebPanel
         case .showSiteURL: .showFullURL
         case .exitFullScreen: .fullScreen
         case .darkTheme: .lightTheme

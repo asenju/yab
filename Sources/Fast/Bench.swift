@@ -6703,6 +6703,24 @@ final class Bench {
                 answer(["error": "no display callback; keep the test window visible"])
             }
 
+        case "web-panel":
+            // The panel's page lives outside the tab row.
+            guard Store.testing else { answer(["error": "web-panel only works on a --test run"]); return }
+            let panel = browser.webPanel
+            switch request["act"] as? String {
+            case "click":
+                guard let page = panel.tab?.builtPage, let x = request["x"] as? Double, let y = request["y"] as? Double else {
+                    answer(["error": "click needs a panel, x and y"]); return
+                }
+                _ = page.agentClick(x: x, y: y, flags: [])
+            case "openAsTab": panel.openAsTab()
+            case "close": panel.close()
+            default: break
+            }
+            answer(["front": panel.front, "url": panel.tab?.address?.absoluteString ?? "",
+                    "kept": panel.kept?.url.absoluteString ?? "", "inWindow": panel.tab?.builtPage?.window != nil,
+                    "width": Double(browser.chatWidth)])
+
         case "split":
             // Two tabs side by side, driven the way the menu, ⌘T's command
             // and a click would, and what the window holds of them. A --test

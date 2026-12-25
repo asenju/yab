@@ -375,7 +375,7 @@ extension Browser {
             }
             // In front of you: straight back, a reload beats a white page with a
             // button on it. Behind another tab: the moment you come back to it.
-            if tab.id == activeID, !tab.isBlank {
+            if tab.id == activeID || (tab === webPanel.tab && webPanel.front), !tab.isBlank {
                 tab.recoverFromCrash(reason: end.reason)
             } else {
                 tab.stale = true

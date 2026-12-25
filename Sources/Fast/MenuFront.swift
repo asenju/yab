@@ -27,6 +27,7 @@ final class MenuFront {
     struct Front: Equatable {
         var blank = true
         var dev = false
+        var canDock = false
         var back = false
         var forward = false
         /// The page's address, when it is one to share.
@@ -77,7 +78,7 @@ final class MenuFront {
         let keepable = browser.chosen.contains { $0.keepable }
         guard let tab = browser.active else { return Front(keepable: keepable) }
         let url = tab.address
-        return Front(blank: url == nil, dev: tab.isDev, back: tab.canGoBack, forward: tab.canGoForward,
+        return Front(blank: url == nil, dev: tab.isDev, canDock: WebPanel.takes(tab), back: tab.canGoBack, forward: tab.canGoForward,
                      share: url.flatMap { Bookmark.keepable($0) ? $0 : nil }, keepable: keepable,
                      siteSkill: tab.shy ? nil : SiteItems.shared.skill(for: url))
     }

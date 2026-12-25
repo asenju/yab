@@ -1663,7 +1663,7 @@ extension Browser {
     /// here, for the caller's own new tab.
     @discardableResult
     func routePageLink(_ url: URL, from source: Tab?, foreground: Bool) -> Bool {
-        guard let target = LinkRoutes.shared.pageLinkSpace(for: url, from: source, in: self),
+        guard let target = LinkRoutes.shared.pageLinkSpace(for: url, from: source, in: self) ?? webPanel.linkSpace(for: source),
               let to = spaces.first(where: { $0.id == target }) else { return false }
         if foreground {
             // After WebKit's question is answered: the switch parks the
