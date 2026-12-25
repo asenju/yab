@@ -5356,6 +5356,7 @@ final class Browser: NSObject, ObservableObject, Relaying {
     /// Kept tabs removed by hand, kept again by ⌘Z: in the folder they
     /// left, which comes back with them if it went with its last tab.
     private func rekeep(_ back: [(Tab, Ghost)]) {
+        SnoozedTabs.shared.reopened(back.map(\.1))
         // In the order they stood among the kept, each where it was.
         for (tab, ghost) in back.sorted(by: { ($0.1.keptAt ?? .max) < ($1.1.keptAt ?? .max) }) where ghost.kept {
             keepTabs([tab], in: ghost.nest, at: keptSpot(for: ghost, besides: tab))
@@ -5435,7 +5436,7 @@ final class Browser: NSObject, ObservableObject, Relaying {
 
     /// The closed, written back once. A dozen, but never by cutting into the
     /// latest batch: ⌘⇧T after closing twenty brings back twenty.
-    private func keepGhosts(_ list: [Ghost]) {
+    func keepGhosts(_ list: [Ghost]) {
         let latest = list.last?.batch
         var list = list
         while list.count > 12, let first = list.first, first.batch == nil || first.batch != latest {

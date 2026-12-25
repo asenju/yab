@@ -29,6 +29,7 @@ enum MenuCommands {
         .moveToFolder, .moveOutOfFolder, .renameFolder, .newFolderInside, .ungroupFolder, .newLiveFolder,
         .pasteAndGo, .muteSite, .unmuteSite, .translatePage, .showOriginalPage, .fillForm,
         .copyPageMarkdown, .savePageMarkdown, .captureFullPage, .keepPeek, .splitPeek,
+        .snoozeTab, .snoozedTabs,
         .showChat, .hideChat, .takeOverAgent, .stopAgent, .muteCall, .unmuteCall, .joinMeeting,
         .inspectElement, .measurePage, .hideRulers,
         .lightTheme, .darkTheme, .systemTheme, .shortcuts, .addExtension, .importExtensions,
@@ -263,6 +264,10 @@ enum MenuCommands {
             when: { window($0).map { !$0.styleMask.contains(.fullScreen) } == true }) { window($0)?.toggleFullScreen(nil) }
         add(.undoBrowserAction, "Undo Last Browser Action", ["undo", "undo last action"], symbol: "yab.undo",
             when: { $0.canUndoClose(nativeEditor: false) }) { _ = $0.undoWindow() }
+        add(.snoozeTab, "Snooze Tab…", ["snooze", "snooze this tab", "snooze tabs"],
+            symbol: "clock", opens: true, when: { browser in browser.chosen.contains { browser.canSnooze($0) } }) { $0.askSnooze($0.chosen) }
+        add(.snoozedTabs, "Snoozed Tabs…", ["show snoozed tabs", "list snoozed tabs"],
+            symbol: "clock", opens: true, when: { !$0.privateBrowsing && !SnoozedTabs.shared.naps.isEmpty }) { $0.showSnoozed() }
         add(.showChat, "Show Chat", ["open chat"], symbol: "yab.chat", key: .closeChat, opens: true,
             when: { !$0.chatOpen && AIUse.chats }) { $0.moveChat(open: true) }
         add(.hideChat, "Hide Chat", symbol: "yab.chat.x", key: .closeChat, when: { $0.chatOpen }) { $0.hideChat() }

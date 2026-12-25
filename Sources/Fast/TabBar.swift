@@ -3496,6 +3496,9 @@ struct TabMenu: View {
         // memory until it is clicked again.
         Button("Put Tab to Sleep", mark: "yab.sleepa") { browser.sleep([tab], byHand: true) }
             .disabled(!browser.canSleep([tab], byHand: true))
+        if browser.canSnooze(tab) {
+            Button("Snooze Tab…", mark: "clock") { browser.askSnooze([tab]) }
+        }
         // Its site never put to sleep, Chrome's "Always keep this site
         // active", or let sleep again (AwakeSites).
         if let site = AwakeSites.site(from: tab.address?.host() ?? ""), tab.address?.scheme?.hasPrefix("http") == true {

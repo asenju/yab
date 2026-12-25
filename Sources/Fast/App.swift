@@ -375,6 +375,10 @@ private struct TabsItems: View {
             .shortcut(.folderWithTabs)
             .disabled(!selected.menuKeepable)
         MuteCommand(browser: selected, tab: selected.active)
+        Button(Command.snoozeTab.title) { Command.snoozeTab.run(in: selected) }
+            .disabled(!selected.menuFront.now.snoozable)
+        Button(Command.snoozedTabs.title) { Command.snoozedTabs.run(in: selected) }
+            .disabled(!Command.snoozedTabs.available(in: selected))
         Divider()
         CallCommands(browser: selected, calls: selected.calls)
     }

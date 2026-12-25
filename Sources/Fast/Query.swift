@@ -266,6 +266,7 @@ enum Command: String, CaseIterable {
     case savePageMarkdown, captureFullPage, capturePortrait, keepPeek, splitPeek, closePeek, smallWindow
     case fullScreen, undoBrowserAction, showChat, hideChat, takeOverAgent, handBackAgent, stopAgent
     case muteCall, unmuteCall, joinMeeting, openMeetingThread, inspectElement, errorsAndNetwork, measurePage
+    case snoozeTab, snoozedTabs
     case focusOtherHalf, swapHalves, developerPanel, showFullURL, showSiteURL, lightTheme, darkTheme
     case systemTheme, shortcuts, importBrowser, copyDiagnostics, tab1, tab2, tab3
     case tab4, tab5, tab6, tab7, tab8, lastTab

@@ -33,6 +33,7 @@ final class MenuFront {
         var share: URL?
         /// Some tab picked can be kept (Tab › Keep Tab).
         var keepable = false
+        var snoozable = false
         /// The skill whose buttons Yab puts in this site's rows, if any
         /// (View › Show Buttons on …, SiteButtonsCommand).
         var siteSkill: String?
@@ -79,6 +80,7 @@ final class MenuFront {
         let url = tab.address
         return Front(blank: url == nil, dev: tab.isDev, back: tab.canGoBack, forward: tab.canGoForward,
                      share: url.flatMap { Bookmark.keepable($0) ? $0 : nil }, keepable: keepable,
+                     snoozable: browser.chosen.contains(where: browser.canSnooze),
                      siteSkill: tab.shy ? nil : SiteItems.shared.skill(for: url))
     }
 }
