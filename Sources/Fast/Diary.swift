@@ -608,12 +608,23 @@ final class Diary: @unchecked Sendable {
     /// What the page's rail shows: how much there is in each span of time,
     /// and the sites you have gone to most this past month, each counted
     /// the way the list lists, a page once a day.
-    func outline(done: @escaping ([String: Any]) -> Void) {
+    func outline(sitesOnly: Bool = false, done: @escaping ([String: Any]) -> Void) {
         queue.async {
             guard self.db != nil else { return DispatchQueue.main.async { done([:]) } }
             let perDay = "GROUP BY v.key, date(v.at, 'unixepoch', 'localtime')"
             func count(_ scope: String, _ args: [Any]) -> Int64 {
                 self.int("SELECT COUNT(*) FROM (SELECT 1 FROM visits v JOIN pages p ON p.key = v.key WHERE 1\(scope) \(perDay))", args) ?? 0
+            }
+            func sites() -> [[String: Any]] {
+                let month = Date().addingTimeInterval(-30 * 86_400).timeIntervalSince1970
+                return self.strings("""
+                SELECT p.host FROM visits v JOIN pages p ON p.key = v.key
+                WHERE v.at >= ? AND p.host != '' GROUP BY p.host ORDER BY COUNT(*) DESC LIMIT 6
+                """, [month]).map { ["host": $0, "n": count(" AND p.host = ?", [$0])] }
+            }
+            if sitesOnly {
+                let out = ["sites": sites()]
+                return DispatchQueue.main.async { done(out) }
             }
             let spans: [[String: Any]] = Diary.spans().filter(\.listed).map { span in
                 let to = span.to?.timeIntervalSince1970
@@ -626,16 +637,12 @@ final class Diary: @unchecked Sendable {
                 if let to { out["to"] = to }
                 return out
             }
-            let month = Date().addingTimeInterval(-30 * 86_400).timeIntervalSince1970
-            let sites: [[String: Any]] = self.strings("""
-            SELECT p.host FROM visits v JOIN pages p ON p.key = v.key
-            WHERE v.at >= ? AND p.host != '' GROUP BY p.host ORDER BY COUNT(*) DESC LIMIT 6
-            """, [month]).map { ["host": $0, "n": count(" AND p.host = ?", [$0])] }
+            let topSites = sites()
             let out: [String: Any] = [
                 "all": count("", []),
                 "hour": count(" AND v.at >= ?", [Date().addingTimeInterval(-3600).timeIntervalSince1970]),
                 "spans": spans,
-                "sites": sites,
+                "sites": topSites,
                 "since": (self.double("SELECT MIN(at) FROM visits", []) ?? 0) * 1000,
             ]
             DispatchQueue.main.async { done(out) }
