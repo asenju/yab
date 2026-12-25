@@ -143,7 +143,7 @@ enum Guide {
 
     /// Goes up when what the skill file says changes, so an older one on
     /// disk can be told to set up again.
-    static let skillVersion = 4
+    static let skillVersion = 5
 
     static var version: String {
         Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "dev"
@@ -299,7 +299,7 @@ enum Guide {
     - Open agent tabs by default, even if the same site is already open. Use a user's tab only
       when they explicitly name it as the target. Never close their tab with the page `close` tool.
     - Read a snapshot before acting. Use refs from that snapshot; actions already wait for changes.
-    - Only send, post, pay or delete when the user asked. Respect refusals; don't try another route.
+    - Keep messages in private unsent drafts, even when asked to send. Get explicit permission for posts, payments and deletions. Respect refusals and do not try another route.
     - Use `sign_in` for a saved password. Hand captchas and sign-ins you cannot complete to the user
       with `handoff`. Never solve a captcha. Stop on unusual-traffic or rate-limit warnings.
     - `open` and `fetch` choose a signed-in space when possible. Check `spaces(site)` before saying
