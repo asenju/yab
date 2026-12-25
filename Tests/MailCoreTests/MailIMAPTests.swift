@@ -73,6 +73,23 @@ import Testing
         #expect(IMAPSet.chunks(Array(1...450), size: 200).map(\.count) == [200, 200, 50])
     }
 
+    @Test func searchPlacesKeepUIDOrderAcrossBatches() {
+        let places = MailIMAPPlaces(file: nil)
+        places.put(folder: "INBOX", uid: 17, id: "first", label: nil, flags: [])
+        places.put(folder: "Archive", uid: 17, id: "other", label: nil, flags: [])
+        let uids: [Int64] = [17, 81, 17] + Array<Int64>(1000...1396) + [81, 17]
+        #expect(places.ids(folder: "INBOX", uids: []).isEmpty)
+        let before = places.ids(folder: "INBOX", uids: uids)
+        #expect(before == uids.map { $0 == 17 ? "first" : nil })
+        #expect(places.ids(folder: "Archive", uids: uids) == uids.map { $0 == 17 ? "other" : nil })
+
+        // During the header fetch, a known UID changed and a missing one arrived.
+        places.put(folder: "INBOX", uid: 17, id: "changed", label: nil, flags: [])
+        places.put(folder: "INBOX", uid: 81, id: "new", label: nil, flags: [])
+        let after = places.ids(folder: "INBOX", uids: uids)
+        #expect(after == uids.map { places.id(folder: "INBOX", uid: $0) })
+    }
+
     @Test func aLiteralAtALinesEnd() {
         #expect(IMAPClient.literal(at: Data("* 1 FETCH (BODY[] {42}".utf8)) == 42)
         #expect(IMAPClient.literal(at: Data("A1 APPEND x {10+}".utf8)) == 10)
