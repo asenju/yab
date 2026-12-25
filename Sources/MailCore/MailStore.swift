@@ -1185,6 +1185,27 @@ public final class MailStore: @unchecked Sendable {
         queue.sync { messages(where: "m.id = ?", [id]).first }
     }
 
+    /// IMAP search only needs the thread and date. Keep the input order
+    /// and repeated hits so the date sort preserves ties across folders.
+    func searchHits(_ ids: [String]) -> [(id: String, thread: String, date: Date)] {
+        queue.sync {
+            var hits: [(id: String, thread: String, date: Date)] = []
+            for start in stride(from: 0, to: ids.count, by: 400) {
+                let chunk = Array(ids[start..<min(ids.count, start + 400)])
+                let marks = Array(repeating: "?", count: chunk.count).joined(separator: ",")
+                var found: [String: (String, Date)] = [:]
+                for row in query("SELECT id, thread, at FROM messages WHERE id IN (\(marks))", chunk) {
+                    guard let id = row.string("id"), let thread = row.string("thread") else { continue }
+                    found[id] = (thread, Date(timeIntervalSince1970: row.double("at") ?? 0))
+                }
+                for id in chunk {
+                    if let (thread, date) = found[id] { hits.append((id, thread, date)) }
+                }
+            }
+            return hits
+        }
+    }
+
     /// A thread's messages, oldest first, bodies where fetched.
     public func messages(thread id: String) -> [MailMessage] {
         queue.sync { messages(where: "m.thread = ? ORDER BY m.at", [id]) }

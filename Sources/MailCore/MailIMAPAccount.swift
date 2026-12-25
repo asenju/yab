@@ -672,7 +672,7 @@ public actor MailIMAPAccount: MailProvider, MailSyncing {
         if brought > 0 { MailOps.layOver(store) }
         let ids = found.compactMap { places.id(folder: $0.folder.name, uid: $0.uid) }
         var seen = Set<String>()
-        let threads = ids.compactMap { store.message($0) }.sorted { $0.date > $1.date }.map(\.thread).filter { seen.insert($0).inserted }
+        let threads = store.searchHits(ids).sorted { $0.date > $1.date }.map(\.thread).filter { seen.insert($0).inserted }
         return (threads, missing.count > brought)
     }
 
