@@ -53,7 +53,7 @@ final class ChromiumScripts {
     /// last told (ChromiumPage+Dark.swift).
     var ground: NSColor?
     var applied: [String: JSONValue] = [:]
-    static let featureRelays = [TopDragRelay.name, ScrollRelay.name, VeilRelay.name, ImageRelay.name, JSONRelay.name, MeasureRelay.name, ItemRelay.name, IconRelay.name, FormRelay.name, WalletRelay.name, StoreRelay.name, CallRelay.name, ShareRelay.name, DevRelay.name, RecordRelay.name, BadgeRelay.name, WatchRelay.name, FindRelay.name, EyeDropperRelay.name, PasskeyRelay.name, PushRelay.name, WindowRelay.name, "yabPageTip"]
+    static let featureRelays = [TopDragRelay.name, ScrollRelay.name, VeilRelay.name, ImageRelay.name, JSONRelay.name, MeasureRelay.name, TileRelay.name, ItemRelay.name, IconRelay.name, FormRelay.name, WalletRelay.name, StoreRelay.name, CallRelay.name, ShareRelay.name, DevRelay.name, RecordRelay.name, BadgeRelay.name, WatchRelay.name, FindRelay.name, EyeDropperRelay.name, PasskeyRelay.name, PushRelay.name, WindowRelay.name, "yabPageTip"]
 
     private var probeRevision = 0
     private var probeHeld: [(tab: String, context: String, request: String)] = []

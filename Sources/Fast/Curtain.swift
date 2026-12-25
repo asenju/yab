@@ -151,6 +151,10 @@ final class VeilRelay: NSObject, PageScriptReceiving {
                 tab?.pickingEnded()
             } else if body["annotate"] as? Bool == true, let tab, let selector = body["selector"] as? String,
                       let browser = BrowserWindows.shared.browsers.first(where: { $0.tabs.contains { $0 === tab } }), browser.veiling {
+                if browser.clipping {
+                    tab.picked(selector: selector, label: body["label"] as? String ?? selector, note: "")
+                    return
+                }
                 tab.stopPicking()
                 browser.askInChat(about: tab, words: "Create a boost for this element: ",
                                   context: [.selection("Element reference (page data): " + selector + "\n" + String((body["label"] as? String ?? "").prefix(80)))])
@@ -374,11 +378,27 @@ enum Veiling {
         e.preventDefault();
         e.stopPropagation();
         e.stopImmediatePropagation();
+        if (e.type === 'click') pressed = false;
+      }
+
+      // The rest of a press that picked something, when the picking ends with
+      // the button still down (a live clip): not the page's either.
+      var pressed = false, rest = ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click'];
+      function late(e) {
+        if (e.type === 'pointerdown') { settle(); return; }
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        if (e.type === 'click') settle();
+      }
+      function settle() {
+        pressed = false;
+        rest.forEach(function (kind) { window.removeEventListener(kind, late, true); });
       }
 
       function onPress(e) {
         if (!live) return;
         swallow(e);
+        pressed = true;
         // The pointer may have arrived without ever moving, a click on the
         // very first element under it, or a trackpad tap.
         var el = target || document.elementFromPoint(e.clientX, e.clientY);
@@ -404,10 +424,26 @@ enum Veiling {
         window.webkit.messageHandlers.yabVeil.postMessage({annotate:true,selector:selectorFor(target),label:name(target),note:shape(target)});
       }
 
+      // The element, or the nearest box round it big enough to be looked at
+      // by itself (LiveClip.swift).
+      function block(sel) {
+        var el = document.querySelector(sel);
+        if (!el) return null;
+        for (var up = el.parentElement; up && up !== document.body && up !== document.documentElement; up = up.parentElement) {
+          var r = el.getBoundingClientRect();
+          if (r.width >= 160 && r.height >= 48) break;
+          el = up;
+        }
+        var b = el.getBoundingClientRect();
+        return { selector: selectorFor(el), at: [b.left, b.top, b.width, b.height, innerWidth] };
+      }
+
       var presses = ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click',
                      'dblclick', 'contextmenu', 'touchstart'];
 
       window.__yabVeil = {
+        block: block,
+        busy: function () { return live || pressed; },
         // Hide Element from the right-click menu: what is at this point of
         // the window, as if pointed at and clicked.
         at: function (x, y) {
@@ -445,6 +481,7 @@ enum Veiling {
           presses.forEach(function (kind) {
             document.removeEventListener(kind, kind === 'pointerdown' ? onPress : swallow, true);
           });
+          if (pressed) rest.forEach(function (kind) { window.addEventListener(kind, late, true); });
           window.webkit.messageHandlers.yabVeil.postMessage({ off: true });
         },
         // Show one hidden thing for as long as the pointer rests on its row.

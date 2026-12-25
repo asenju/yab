@@ -263,6 +263,11 @@ enum Leaving {
             answer(true)
             return
         }
+        // Auto Refresh's own load, not a close (a close has its Wait).
+        if wait == nil, AutoRefresh.shared.stays(tab) {
+            answer(false)
+            return
+        }
         let show = { [weak browser, weak tab, weak web] in
             guard let browser, let tab, let web, !tab.gone,
                   wait == nil || waits[ObjectIdentifier(web)] === wait,

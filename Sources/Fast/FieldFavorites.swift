@@ -210,7 +210,7 @@ extension Browser {
             // Split View's field: only a tab that can go beside the page.
             // Never a private tab: one kept is a page of yours, not of one.
             let open = tabs.filter { $0.id != activeID && !$0.isBlank && !$0.bench && !$0.shy && $0.address.map(FieldFavorite.page) == page }
-                .filter { asked != .split || splitTakes($0) }
+                .filter(fieldTakes)
                 .max { $0.touched < $1.touched }
             if let open, let address = open.address {
                 return Suggestion(key: name, title: Tab.place(address), url: address, kind: .open, tab: open.id, favorite: true)

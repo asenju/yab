@@ -199,6 +199,8 @@ struct ChatComposer: View {
             DispatchQueue.main.async { newProject = browser.chatNewProject }
         }
         .onReceive(browser.changes(\.chatFocus).dropFirst()) { _ in
+            // The web panel stands over this field.
+            guard browser.panelExtension != WebPanel.slot else { return }
             guard browser.chatOpen, browser.chatMovement.target != false else { return }
             focused = true
             if !words.isEmpty { ChatComposer.caretToEnd(of: words, in: browser) }
@@ -303,7 +305,7 @@ struct ChatComposer: View {
                 MainActor.assumeIsolated { AgentSetupModel.shared.asked() }
                 return event
             }
-            guard browser.chatOpen, browser.chatMovement.target != false,
+            guard browser.chatOpen, browser.panelExtension == nil, browser.chatMovement.target != false,
                   let column = browser.chatColumnView, column.shown, let window = column.window, event.window === window,
                   !attach.menu, ChatComposer.glassInWindow(window, attach.glass).contains(event.locationInWindow) else { return event }
             // After the press has gone where it goes: on the words' line

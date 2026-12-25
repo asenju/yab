@@ -177,7 +177,7 @@ enum SharedPins {
             guard let a = at[pair.first], let b = at[pair.second] else { return nil }
             return Session.Pair(first: a, second: b, share: pair.share)
         }
-        return Session.Shape(tabs: loose.map { shape.tabs[$0] }, front: shape.front.flatMap { at[$0] }, pairs: pairs.isEmpty ? nil : pairs)
+        return Session.Shape(tabs: loose.map { shape.tabs[$0] }, front: shape.front.flatMap { at[$0] }, pairs: pairs.isEmpty ? nil : pairs, tiles: shape.tiles?.moved { at[$0] })
     }
 
     /// The first space's row as sync sends it: the shared pins at its head,
@@ -195,7 +195,7 @@ enum SharedPins {
         }
         let own = (pinPairs ?? []).filter { $0.first < count && $0.second < count && $0.first >= 0 && $0.second >= 0 }
         let pairs = own + (first.pairs ?? []).map { Session.Pair(first: $0.first + count, second: $0.second + count, share: $0.share) }
-        return Session.Shape(tabs: pins + first.tabs, front: front, pairs: pairs.isEmpty ? nil : pairs)
+        return Session.Shape(tabs: pins + first.tabs, front: front, pairs: pairs.isEmpty ? nil : pairs, tiles: first.tiles?.moved { $0 + count })
     }
 
     /// The pairs pinned as one in a row sync brought, by where each half
@@ -221,7 +221,7 @@ enum SharedPins {
             guard let a = at[pair.first], let b = at[pair.second] else { return nil }
             return Session.Pair(first: a, second: b, share: pair.share)
         }
-        return (pinned.map { shape.tabs[$0] }, Session.Shape(tabs: loose.map { shape.tabs[$0] }, front: front, pairs: pairs.isEmpty ? nil : pairs))
+        return (pinned.map { shape.tabs[$0] }, Session.Shape(tabs: loose.map { shape.tabs[$0] }, front: front, pairs: pairs.isEmpty ? nil : pairs, tiles: shape.tiles?.moved { at[$0] }))
     }
 
     /// The first space's row with the shared pins folded in (`folded`), or
@@ -284,7 +284,7 @@ enum SharedPins {
             paired.formUnion([a, b])
             return Session.Pair(first: a, second: b, share: pair.share)
         }
-        return Session.Shape(tabs: tabs, front: joined.front.flatMap { indices[$0] }, pairs: kept.isEmpty ? nil : kept)
+        return Session.Shape(tabs: tabs, front: joined.front.flatMap { indices[$0] }, pairs: kept.isEmpty ? nil : kept, tiles: joined.tiles?.moved { indices[$0] })
     }
 
     /// Whether sync sends shared pins under their canonical first-space

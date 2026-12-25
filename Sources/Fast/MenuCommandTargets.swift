@@ -201,7 +201,7 @@ extension MenuCommands {
                     aliases, symbol: "hammer", opens: true) { $0.showTool(tool) }
             }
         }
-        out += projects
+        out += projects + SnoozedTabs.targets(operation, in: browser)
         return out.filter { browser.prefs.menuCommands || MenuCommands.everyone.contains($0.operation) }
     }
 

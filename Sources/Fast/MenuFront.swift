@@ -36,7 +36,13 @@ final class MenuFront {
         /// The skill whose buttons Yab puts in this site's rows, if any
         /// (View › Show Buttons on …, SiteButtonsCommand).
         var siteSkill: String?
+        /// Which of `asked` can be done now.
+        var can: Set<Command> = []
     }
+
+    /// Menu items whose use depends on the page's address.
+    private static let asked: [Command] = [.pageOutline, .liveClip, .openWebPanel, .linkHints, .highlightSelection,
+                                           .autoRefresh, .snoozeTab, .rewind, .fastForward]
 
     /// What the menu shows now.
     private(set) var now = Front()
@@ -77,9 +83,13 @@ final class MenuFront {
         let keepable = browser.chosen.contains { $0.keepable }
         guard let tab = browser.active else { return Front(keepable: keepable) }
         let url = tab.address
+        // Again once the load ends: WebKit's back list, which Rewind goes
+        // by, says nothing when it changes.
+        _ = tab.loading
         return Front(blank: url == nil, dev: tab.isDev, back: tab.canGoBack, forward: tab.canGoForward,
                      share: url.flatMap { Bookmark.keepable($0) ? $0 : nil }, keepable: keepable,
-                     siteSkill: tab.shy ? nil : SiteItems.shared.skill(for: url))
+                     siteSkill: tab.shy ? nil : SiteItems.shared.skill(for: url),
+                     can: Set(asked.filter { $0.available(in: browser) }))
     }
 }
 

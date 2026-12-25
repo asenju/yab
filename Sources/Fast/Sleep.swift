@@ -325,11 +325,13 @@ extension Browser {
     func awake(because tab: Tab, forAgentReload: Bool = false, waiving: Set<String> = []) -> String? {
         if tab.id == activeID, !waiving.contains("on screen") { return "on screen" }
         if stagePair?.contains(tab.id) == true { return "on screen, beside the tab in front" }
+        if visibleTiles?.ids.contains(tab.id) == true { return "on screen, in a tile" }
         if tab.isBlank { return "blank" }
         if tab.asleep { return "already asleep" }
         guard let page = tab.builtPage else { return "no page" }
         if tab.loading, !waiving.contains("still loading") { return "still loading" }
         if tab.noisy { return "playing sound" }
+        if ReadAloud.shared.tab === tab { return "being read aloud" }
         if let heard = tab.heardAt, Date().timeIntervalSince(heard) < Self.heardGrace { return "played sound a moment ago" }
         if tab.floating || floating == tab.id { return "its video is out" }
         if tab.pictureInPicture { return "its video is in picture in picture" }

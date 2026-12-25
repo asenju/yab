@@ -1700,13 +1700,14 @@ struct AddressField: NSViewRepresentable {
 
     /// Split View's field: it asks for the half beside the page.
     static let besideHint = "Open beside this page"
+    static let tilesHint = "Search in every tile"
 
     var arc = false
 
     /// The words an empty field says: what it is for, or the site it searches.
-    private static func hint(for scope: Scope?, place: FieldPlace? = nil, splitting: Bool = false, arc: Bool = false) -> String {
+    private static func hint(for scope: Scope?, place: FieldPlace? = nil, asked: Browser.Asked? = nil, arc: Bool = false) -> String {
         if let place { return place.placeholder }
-        return scope.map { "Search \($0.name)" } ?? (splitting ? besideHint : arc ? arcHint : hint)
+        return scope.map { "Search \($0.name)" } ?? (asked == .split ? besideHint : asked == .tiles ? tilesHint : arc ? arcHint : hint)
     }
 
     /// Whether the field takes input follows whether it shows. SwiftUI runs
@@ -1738,7 +1739,7 @@ struct AddressField: NSViewRepresentable {
         if field.appearance?.name != appearance?.name { field.appearance = appearance }
         // A private field's words are drawn over it, by the omnibox.
         let hint = query.answering ? "Ask a follow-up…" : query.actionsPage ? "Search actions…"
-            : Self.hint(for: query.scope, place: query.place, splitting: browser.asked == .split, arc: arc)
+            : Self.hint(for: query.scope, place: query.place, asked: browser.asked, arc: arc)
         if field.accessibilityPlaceholderValue() != hint { field.setAccessibilityPlaceholderValue(hint) }
         // Under an answer the field is a pill beside the foot's, its words
         // at the pill's size; its empty words are the omnibox's then, since

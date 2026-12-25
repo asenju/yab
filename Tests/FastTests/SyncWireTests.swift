@@ -296,6 +296,21 @@ struct SyncWireTests {
         }
     }
 
+    /// Tiles are this Mac's own and in no record: a delivery keeps them, on
+    /// their tabs, wherever those now stand.
+    @Test func tilesStayOnTheirTabsThroughADelivery() throws {
+        func entry(_ id: String) -> Session.Entry { Session.Entry(url: "https://example.com/\(id)", title: id, id: id) }
+        let tiles = Session.Tiles(tabs: [0, 2, 1], pattern: "columns", shares: [:], links: [0: 2], together: true)
+        let sent = Session.Shape(tabs: ["new", "c", "b", "a"].map(entry), active: 0)
+        let out = SyncShapes.rows([Self.work: sent], orders: [:])
+        let here = Session.Shape(tabs: ["a", "b", "c"].map(entry), active: 0, tiles: tiles)
+        let back = SyncShapes.row(Self.work, tabs: records(SyncShapes.tab, out.tabs), folders: [], pairs: [], here: here)
+        let kept = try #require(back.tiles)
+        #expect(kept.tabs.map { back.tabs[$0].id } == ["a", "c", "b"])
+        #expect(kept.links.map { [back.tabs[$0.key].id, back.tabs[$0.value].id] } == [["a", "c"]])
+        #expect(kept.together)
+    }
+
     /// The iPhone's own writer for a tab, a space and a bookmark is the
     /// Mac's: one made from the same values writes the same bytes.
     @Test func thePhonesWritersAreTheMacs() {

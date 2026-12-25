@@ -6702,6 +6702,88 @@ final class Bench {
                 answer(["error": "no display callback; keep the test window visible"])
             }
 
+        case "tiles":
+            // Tiles and live clips, driven as their menus and commands
+            // would, and what is on screen of them. A --test run only.
+            guard Store.testing else { answer(["error": "tiles only works on a --test run"]); return }
+            let named = request["tab"] as? String == "panel" ? browser.webPanel.tab
+                : (request["tab"] as? String).flatMap { word in browser.tabs.first { $0.id.uuidString == word } }
+            switch request["act"] as? String ?? "state" {
+            case "js":
+                // Read in the panel's page, which no other verb finds.
+                guard let page = named?.builtPage, let js = request["js"] as? String else { answer(["error": "js needs a tab"]); return }
+                page.run(js, in: request["world"] as? String == "yab" ? .yab : .page) { answer(["value": Bench.plain(try? $0.get())]) }
+                return
+            case "snooze": if let named { browser.snooze([named], until: Date().addingTimeInterval(request["seconds"] as? Double ?? 60)) }
+            case "undo": browser.toaster.undo?()
+            case "refresh":
+                // `late`: as if that many seconds had gone by.
+                if let named, let every = request["minutes"] as? Int { AutoRefresh.shared.set(every, for: named) }
+                if let late = request["late"] as? Double { AutoRefresh.shared.tick(now: Date().addingTimeInterval(late)) }
+            case "keys":
+                // To the window in front, a list's or Highlights' own too.
+                guard let keys = request["keys"] as? String, let (flags, name, typed) = Bench.chord(keys) else { answer(["error": "keys needs keys"]); return }
+                let window = (request["window"] as? Int).flatMap { number in NSApp.windows.first { $0.windowNumber == number } }
+                Bench.send(flags, name, typed, to: window ?? Links.window)
+            case "tile": browser.tileTabs(request["count"] as? Int ?? 3)
+            case "end": browser.endTiles()
+            case "command":
+                guard let command = (request["name"] as? String).flatMap(Command.init(rawValue:)) else { answer(["error": "no such command"]); return }
+                guard command.available(in: browser) else { answer(["error": "not available"]); return }
+                command.run(in: browser)
+            case "focus": if let named { browser.focus(named) }
+            case "link":
+                let to = (request["to"] as? String).flatMap { word in browser.tabs.first { $0.id.uuidString == word } }
+                if let named { browser.linkTile(named, to: to) }
+            case "clip":
+                guard let tab = browser.active, let selector = request["selector"] as? String else { answer(["error": "clip needs a selector"]); return }
+                browser.clip(selector, label: request["label"] as? String ?? selector, in: tab)
+            case "click":
+                // A real click in a tile, or in the clip numbered `clip`.
+                let clip = (request["clip"] as? Int).flatMap { LiveClip.all.indices.contains($0) ? LiveClip.all[$0] : nil }
+                let flags: NSEvent.ModifierFlags = request["mods"] as? String == "option" ? .option : request["mods"] as? String == "command" ? .command : []
+                guard let page = (clip?.tab ?? named)?.builtPage else { answer(["error": "click needs a tab"]); return }
+                let x = request["x"] as? Double ?? 0, y = request["y"] as? Double ?? 0
+                // With a key held, as the mouse's own: Chromium's agent
+                // clicks don't pass where Yab takes ⌥-click.
+                _ = flags.isEmpty ? page.agentClick(x: x, y: y, flags: flags) : PageBenchInput.click(page, x: x, y: y, flags: flags)
+            case "wheel":
+                guard let page = named?.builtPage else { answer(["error": "wheel needs a tab"]); return }
+                Spin.wheel(dx: 0, dy: request["dy"] as? Double ?? -40, count: request["count"] as? Int ?? 10, gap: 0.016, smooth: true, shift: false,
+                            at: page.convert(NSPoint(x: page.bounds.midX, y: page.bounds.midY), to: nil))
+            case "size":
+                if let clip = LiveClip.all.first { clip.panel.setContentSize(NSSize(width: request["w"] as? Double ?? 300, height: request["h"] as? Double ?? 200)) }
+            case "close": LiveClip.all.first?.close()
+            case "quit": answer(["ok": true]); NSApp.terminate(nil); return
+            default: break
+            }
+            var said: [String: Any] = [
+                "tiles": browser.tiles?.ids.map(\.uuidString) ?? [], "showing": browser.showingTiles,
+                "pattern": browser.tiles?.pattern.rawValue ?? "", "together": browser.tiles?.scrollsTogether ?? false,
+                "active": browser.activeID?.uuidString ?? "", "clipping": browser.clipping,
+            ]
+            said["links"] = Dictionary(uniqueKeysWithValues: (browser.tiles?.links ?? [:]).map { ($0.key.uuidString, $0.value.uuidString) })
+            said["tabs"] = browser.tabs.map { ["id": $0.id.uuidString, "url": $0.address?.absoluteString ?? "", "engine": $0.engineKind.rawValue, "asleep": $0.asleep] as [String: Any] }
+            said["clips"] = LiveClip.all.map { clip in
+                ["window": clip.panel.windowNumber, "frame": NSStringFromRect(clip.panel.frame), "found": clip.found,
+                 "page": NSStringFromRect(clip.tab.builtPage?.frame ?? .zero), "url": clip.tab.address?.absoluteString ?? ""] as [String: Any]
+            }
+            let panel = browser.webPanel
+            let room = panel.tab?.builtPage.map { $0.convert($0.bounds, to: nil) } ?? .zero
+            said["panel"] = ["front": panel.front, "url": panel.tab?.address?.absoluteString ?? "", "kept": panel.kept?.url.absoluteString ?? "",
+                             "page": NSStringFromRect(room), "inWindow": panel.tab?.builtPage?.window != nil, "width": Double(browser.chatWidth)] as [String: Any]
+            said["naps"] = SnoozedTabs.shared.naps.map(\.label)
+            said["dots"] = browser.tabs.filter { $0.chatDone != nil }.map(\.id.uuidString)
+            said["aloud"] = ["tab": ReadAloud.shared.tab?.id.uuidString ?? "", "playing": ReadAloud.shared.playing] as [String: Any]
+            let hints = LinkHints.current
+            said["hints"] = ["up": hints != nil, "labeled": hints?.labeled ?? false, "typed": hints?.typed ?? ""] as [String: Any]
+            said["refresh"] = Dictionary(uniqueKeysWithValues: AutoRefresh.shared.minutes.map { ($0.key.uuidString, $0.value) })
+            said["highlights"] = PageHighlights.shared.all.map { ["text": $0.text, "note": $0.note, "place": $0.place] }
+            said["windows"] = NSApp.windows.filter(\.isVisible).map {
+                ["number": $0.windowNumber, "kind": String(describing: type(of: $0)), "title": $0.title, "key": $0.isKeyWindow] as [String: Any]
+            }
+            answer(said)
+
         case "split":
             // Two tabs side by side, driven the way the menu, ⌘T's command
             // and a click would, and what the window holds of them. A --test

@@ -880,6 +880,7 @@ extension Browser {
     /// of the other half. Where no pair can be made, a tab after the page,
     /// as ⌘-click.
     func splitLink(_ url: URL, from source: Tab?) {
+        if let source, openInTile(url, from: source) { return }
         guard let source, splitFits, !source.bench, !folderBook.theirs(source),
               tabs.contains(where: { $0 === source }) else {
             openBeside(url, from: source, foreground: false)

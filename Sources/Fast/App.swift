@@ -208,9 +208,13 @@ private struct ViewItems: View {
         Button("Reload Without Cache") { selected.hardReload() }
             .shortcut(.hardReload)
         Button("Clear Cookies and Refresh") { selected.clearCookiesAndRefresh() }
+        AutoRefreshMenu(browser: selected)
         Button("Reading Mode") { selected.toggleReader() }
             .shortcut(.reader)
         ReaderAppearanceMenu(browser: selected)
+        Button(Command.pageOutline.title) { Command.pageOutline.run(in: selected) }
+            .disabled(!selected.menuCan(.pageOutline))
+        ReadAloudMenu(browser: selected)
         TranslatePageMenu(browser: selected, translation: selected.pageTranslation)
         // A page that came as JSON, as text or as a tree (JSONView.swift).
         Button(selected.jsonFront?.json?.shown == .tree ? "Show JSON as Text" : "Show JSON as Tree") { selected.toggleJSON() }
@@ -225,6 +229,21 @@ private struct ViewItems: View {
             .shortcut(.extensions)
         Button("Hide Elements…") { selected.toggleHiding() }
             .shortcut(.hide)
+        Button(Command.liveClip.title) { Command.liveClip.run(in: selected) }
+            .disabled(!selected.menuCan(.liveClip))
+        Button(Command.openWebPanel.title) { Command.openWebPanel.run(in: selected) }
+            .disabled(!selected.menuCan(.openWebPanel))
+        if selected.webPanel.front {
+            Button(Command.hideWebPanel.title) { Command.hideWebPanel.run(in: selected) }
+        } else {
+            Button(Command.showWebPanel.title) { Command.showWebPanel.run(in: selected) }
+                .disabled(!Command.showWebPanel.available(in: selected))
+        }
+        Button(Command.linkHints.title) { Command.linkHints.run(in: selected) }
+            .disabled(!selected.menuCan(.linkHints))
+        Button(Command.highlightSelection.title) { Command.highlightSelection.run(in: selected) }
+            .disabled(!selected.menuCan(.highlightSelection))
+        Button(Command.highlights.title) { Command.highlights.run(in: selected) }
         // Yab's buttons in this site's own rows, said with the site's
         // name, so Help's search finds it by "button" (SiteItems).
         SiteButtonsCommand(browser: selected)
@@ -375,6 +394,10 @@ private struct TabsItems: View {
             .shortcut(.folderWithTabs)
             .disabled(!selected.menuKeepable)
         MuteCommand(browser: selected, tab: selected.active)
+        Button(Command.snoozeTab.title) { Command.snoozeTab.run(in: selected) }
+            .disabled(!selected.menuCan(.snoozeTab))
+        Button(Command.snoozedTabs.title) { Command.snoozedTabs.run(in: selected) }
+            .disabled(!Command.snoozedTabs.available(in: selected))
         Divider()
         CallCommands(browser: selected, calls: selected.calls)
     }
@@ -412,6 +435,10 @@ private struct HistoryItems: View {
         Button("Forward") { selected.forward(byKey: true) }
             .shortcut(.forward)
             .disabled(!selected.menuForward)
+        Button(Command.rewind.title) { Command.rewind.run(in: selected) }
+            .disabled(!selected.menuCan(.rewind))
+        Button(Command.fastForward.title) { Command.fastForward.run(in: selected) }
+            .disabled(!selected.menuCan(.fastForward))
         Divider()
         RecentlyVisited(history: selected.history, browser: selected)
         if !selected.ghosts.isEmpty {
@@ -1581,7 +1608,12 @@ struct ContentView: View {
         VStack(spacing: 8) {
             StoreOffer(browser: browser)
             // Capture's bar, for the other mode that picks on the page.
-            if browser.veiling {
+            if browser.clipping {
+                ModeFoot(say: "Click a part of the page to clip it") {
+                    FootKey("Cancel", "esc", .quiet) { browser.toggleClipping() }
+                }
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+            } else if browser.veiling {
                 ModeFoot(say: "Click to hide · Return to customize") {
                     FootKey("Undo", "⌘Z", .secondary) { browser.undoHiding() }
                     FootKey("Done", "esc", .quiet) { browser.toggleHiding() }
@@ -1763,6 +1795,7 @@ struct ContentView: View {
             // alert, hanging from its tab for the camera. A tab behind keeps
             // its question until you go back to it.
             .overlay { AskLayer(browser: browser).ignoresSafeArea() }
+            .overlay { WebPanelAsks(browser: browser) }
             // What yab itself asks, an extension to add, ⌘Q, a space to
             // delete, in the middle of the window over all of it dimmed.
             .overlay { QuestionLayer(browser: browser).ignoresSafeArea() }
@@ -2282,7 +2315,7 @@ struct ContentView: View {
     /// With the keyboard nowhere, it is kept too: a beep says nothing here.
     private func mailKeeps(_ event: NSEvent) -> Bool {
         guard event.type == .keyDown, browser.inMail, MailPage.isMail(browser.active?.address), !browser.fieldShowing,
-              browser.peeking == nil, !browser.chatAttach.typing,
+              browser.peeking == nil, !browser.chatAttach.typing, !browser.webPanel.focused,
               event.modifierFlags.intersection([.command, .control, .option]).isEmpty else { return false }
         let responder = event.window?.firstResponder
         guard responder == nil || responder === event.window || responder is PageView || responder is MailBodyView else { return false }
@@ -2363,6 +2396,8 @@ struct ContentView: View {
         // fn F and the other keys the menus hold with fn, before the page's
         // WebKit view takes them as it takes the arrows (register #1693).
         if Keymap.pressFunctionItem(for: event) { return true }
+        // While link hints are up every plain key is theirs (LinkHints.swift).
+        if LinkHints.take(event, in: browser) { return true }
         // Chrome's DevTools have the keys they have in Chrome.
         if ChromiumDevKeys.take(event) { return true }
         // Network's table has keys of its own, Chrome's: ⌘K clears there.
@@ -2388,6 +2423,8 @@ struct ContentView: View {
         // A capture being picked or looked at has Escape, Return, F and the
         // arrows while it is up (Capture.swift).
         if browser.capture.take(event) { return true }
+        // Typed in the web panel: its page's, not the tab's beside it.
+        if let taken = browser.webPanel.take(event) { return taken }
         // Fill & Sign's mode has its esc, ⌘↩, ⌘Z, Tab and Return (PDFDesk.swift).
         if let tab = browser.active, tab.paper.desk != nil, tab.paper.take(event, tab: tab, browser: browser) { return true }
         // Mail's own keys while its page is in front (MailDesk.key).
@@ -3027,7 +3064,7 @@ struct ContentView: View {
         // box or yab's own field; only outside text are they the way back.
         case .backArrow, .forwardArrow:
             if browser.active?.typing == true || browser.active?.webKitOnly("Native editable input context", build: false)?.inputContext != nil
-                || event.window?.firstResponder is NSTextView { return false }
+                || browser.webPanel.typing || event.window?.firstResponder is NSTextView { return false }
             action == .backArrow ? browser.back(byKey: true) : browser.forward(byKey: true)
         case .tab1, .tab2, .tab3, .tab4, .tab5, .tab6, .tab7, .tab8, .tab9:
             let number = Int(action.rawValue.dropFirst(3)) ?? 1
@@ -3113,7 +3150,7 @@ struct ContentView: View {
             // while the caret is in something editable, in any frame, those
             // the page's own script can't look into included.
             if browser.active?.typing == true || browser.active?.webKitOnly("Native editable input context", build: false)?.inputContext != nil
-                || browser.editing || event.window?.firstResponder is NSTextView {
+                || browser.webPanel.typing || browser.editing || event.window?.firstResponder is NSTextView {
                 _ = event.window?.firstResponder?.tryToPerform(#selector(NSTextView.pasteAsPlainText(_:)), with: nil)
             } else {
                 browser.pasteAndGo()

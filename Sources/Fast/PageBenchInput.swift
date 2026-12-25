@@ -4,13 +4,13 @@ import AppKit
 /// this keeps the ordinary person-input path used by popup/media policy.
 @MainActor
 enum PageBenchInput {
-    static func click(_ page: any PageHandle, x: Double, y: Double) -> Bool {
+    static func click(_ page: any PageHandle, x: Double, y: Double, flags: NSEvent.ModifierFlags = []) -> Bool {
         guard x.isFinite, y.isFinite, let window = page.window else { return false }
         let zoom = page.pageZoom * page.magnification
         let local = CGPoint(x: x * zoom, y: page.isFlipped ? y * zoom : page.bounds.height - y * zoom)
         let point = page.convert(local, to: nil)
         func event(_ type: NSEvent.EventType, pressure: Float) -> NSEvent? {
-            NSEvent.mouseEvent(with: type, location: point, modifierFlags: [],
+            NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags,
                                timestamp: ProcessInfo.processInfo.systemUptime,
                                windowNumber: window.windowNumber, context: nil,
                                eventNumber: 0, clickCount: 1, pressure: pressure)

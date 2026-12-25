@@ -214,7 +214,7 @@ enum Headless {
             // Put to sleep by the quit: the pages in front load again.
             for browser in BrowserWindows.shared.browsers {
                 browser.active?.wake()
-                if let active = browser.active, let other = browser.partner(of: active) { _ = other.wake() }
+                if let active = browser.active { browser.wakePartner(of: active) }
             }
             return
         }
@@ -225,6 +225,7 @@ enum Headless {
         browser.welcoming = why == .person && waiting == nil && !browser.prefs.welcomed
         if let waiting { browser.select(waiting) }
         browser.active?.wake()
+        if let active = browser.active { browser.wakePartner(of: active) }
         Meetings.shared.start()
     }
 

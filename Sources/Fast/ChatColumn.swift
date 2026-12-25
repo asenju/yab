@@ -117,7 +117,7 @@ struct ChatEdge: View {
                 changed: { travel in
                     if !held {
                         held = true
-                        browser.chatGrabbed = ChatLook.width
+                        browser.chatGrabbed = ChatLook.fit(browser.chatWidth)
                         browser.chatSizing = true
                     }
                     let wanted = (browser.chatGrabbed ?? browser.chatWidth) + (browser.chatLeads ? travel : -travel)
@@ -158,7 +158,7 @@ extension Browser {
     /// The edge let go: the width kept, and the page given it, a frame on.
     func settleChatWidth() {
         chatGrabbed = nil
-        Store.settings.set(Double(chatWidth), forKey: "chat.width")
+        if !webPanel.keepsWidth() { Store.settings.set(Double(chatWidth), forKey: "chat.width") }
         DispatchQueue.main.async { [self] in
             var still = Transaction()
             still.disablesAnimations = true
@@ -538,6 +538,9 @@ private struct ChatColumnRoot: View {
                 .modifier(ChatColumnScheme(browser: browser))
                 .opacity(browser.panelExtension == nil ? 1 : 0)
                 .allowsHitTesting(browser.panelExtension == nil)
+            if browser.panelExtension == WebPanel.slot, let tab = browser.webPanel.tab {
+                WebPanelColumn(browser: browser, tab: tab, width: look.width).id(tab.id)
+            }
             // Every sign-in's panels in this window: one stays open as the
             // window goes to a space of another (ExtensionSignIns).
             ForEach(Extensions.all.flatMap { $0.panelPages(in: browser) }, id: \.contextID) { page in

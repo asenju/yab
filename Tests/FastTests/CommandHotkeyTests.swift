@@ -37,7 +37,7 @@ struct CommandHotkeyTests {
         #expect(Command.customizationOn.shortcutID == Command.customizationOff.shortcutID)
         #expect(Command.muteSite.shortcutID == Command.unmuteSite.shortcutID)
         #expect(CommandHotkeys.commands.contains(.tidyTabs))
-        #expect(CommandHotkeys.commands.allSatisfy { $0 == .tidyTabs || $0.defaultHotkey == nil })
+        #expect(CommandHotkeys.commands.allSatisfy { $0 == .tidyTabs || $0 == .linkHints || $0.defaultHotkey == nil })
     }
 
     @Test func savesLoadsRemovesResetsAndShowsKeys() throws {

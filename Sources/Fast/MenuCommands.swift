@@ -18,6 +18,10 @@ enum MenuCommands {
     static let key = "experimental.menuCommands"
     static let entries: [Command: MenuCommand] = make()
 
+    /// Everyday words begin their names ("notes", "table", "listen"): Return
+    /// takes them only called by a whole name; a word of it searches.
+    static let byWholeName: Set<Command> = [.highlights, .readAloud, .linkHints, .autoRefresh, .pageOutline, .liveClip, .openWebPanel]
+
     /// The half of the catalog everyone finds in ⌘T and can give a key. The
     /// rest (keys they already have, folder and project chores, developer
     /// odds and ends) waits behind More Commands in the Field.
@@ -30,6 +34,11 @@ enum MenuCommands {
         .pasteAndGo, .muteSite, .unmuteSite, .translatePage, .showOriginalPage, .fillForm,
         .copyPageMarkdown, .savePageMarkdown, .captureFullPage, .keepPeek, .splitPeek,
         .tileTwoTabs, .tileThreeTabs, .tileFourTabs, .separateTiledTabs,
+        .linkNextTile, .unlinkTile, .scrollTilesTogether, .scrollTilesApart, .searchEveryTile, .liveClip,
+        .openWebPanel, .showWebPanel, .hideWebPanel, .snoozeTab, .snoozedTabs,
+        .highlightSelection, .highlights, .readAloud, .stopReadingAloud, .pauseReadingAloud,
+        .resumeReadingAloud, .linkHints, .autoRefresh, .stopAutoRefresh, .pageOutline,
+        .fastForward, .rewind,
         .showChat, .hideChat, .takeOverAgent, .stopAgent, .muteCall, .unmuteCall, .joinMeeting,
         .inspectElement, .measurePage, .hideRulers,
         .lightTheme, .darkTheme, .systemTheme, .shortcuts, .addExtension, .importExtensions,
@@ -309,6 +318,76 @@ enum MenuCommands {
             symbol: "square.grid.2x2", opens: true, when: { $0.canTileTabs(4) }) { $0.tileTabs(4) }
         add(.separateTiledTabs, "Separate Tiled Tabs", ["untile tabs", "stop tiling", "exit tiled view"],
             symbol: "yab.split.slash", opens: true, when: { $0.showingTiles }) { $0.endTiles() }
+        add(.linkNextTile, "Open Links in Next Tile", ["link tiles", "links in next tile", "follow links in tile"],
+            symbol: "arrow.turn.down.right", opens: true,
+            when: { browser in browser.active.map { browser.tileLinkTarget(of: $0) == nil && browser.nextLinkTile(after: $0) != nil } ?? false }) { browser in
+                if let tab = browser.active { browser.linkTile(tab, to: browser.nextLinkTile(after: tab)) }
+            }
+        add(.unlinkTile, "Open Links in This Tile", ["unlink tile", "stop linking tiles"],
+            symbol: "arrow.turn.down.right", opens: true,
+            when: { browser in browser.active.map { browser.tileLinkTarget(of: $0) != nil } ?? false }) { browser in
+                if let tab = browser.active { browser.linkTile(tab, to: nil) }
+            }
+        add(.scrollTilesTogether, "Scroll Tiles Together", ["sync scroll", "scroll together", "synchronized scrolling"],
+            symbol: "arrow.up.and.down", opens: true, when: { $0.visibleTiles?.scrollsTogether == false }) { $0.scrollTilesTogether(true) }
+        add(.scrollTilesApart, "Scroll Tiles Separately", ["stop sync scroll", "scroll separately", "stop scrolling together"],
+            symbol: "arrow.up.and.down", opens: true, when: { $0.visibleTiles?.scrollsTogether == true }) { $0.scrollTilesTogether(false) }
+        add(.openWebPanel, "Open as Web Panel", ["open in web panel", "dock page", "dock tab", "open in side panel"],
+            symbol: "sidebar.right", opens: true, when: { WebPanel.takes($0.active) }) { browser in
+                if let tab = browser.active { browser.webPanel.open(tab) }
+            }
+        add(.showWebPanel, "Show Web Panel", ["web panel", "side panel", "open last web panel"],
+            symbol: "sidebar.right", opens: true, when: { $0.webPanel.canShow }) { $0.webPanel.show() }
+        add(.hideWebPanel, "Hide Web Panel", ["put away web panel", "hide side panel"],
+            symbol: "sidebar.right", when: { $0.webPanel.front }) { $0.hideChat() }
+        add(.snoozeTab, "Snooze Tab…", ["snooze", "snooze this tab", "snooze tabs"],
+            symbol: "clock", opens: true, when: { browser in browser.chosen.contains { browser.canSnooze($0) } }) { $0.askSnooze($0.chosen) }
+        add(.snoozedTabs, "Snoozed Tabs…", ["show snoozed tabs", "list snoozed tabs"],
+            symbol: "clock", opens: true, when: { !$0.privateBrowsing && !SnoozedTabs.shared.naps.isEmpty }) { $0.showSnoozed() }
+        add(.highlightSelection, "Highlight Selection", ["highlight", "highlight text", "mark text", "annotate"],
+            symbol: "highlighter", when: { browser in browser.active.map { browser.highlightable($0) } ?? false }) { browser in
+                DispatchQueue.main.async { if let tab = browser.active { browser.highlight(in: tab) } }
+            }
+        add(.highlights, "Highlights", ["my highlights", "all highlights", "show highlights", "highlights and notes", "page notes"],
+            symbol: "highlighter", opens: true) { browser in
+                DispatchQueue.main.async { HighlightsWindow.show(for: browser) }
+            }
+        add(.readAloud, "Read Aloud", ["read page aloud", "read to me", "text to speech", "speak page", "listen to page"],
+            symbol: "yab.speaker", opens: true, when: { $0.canReadAloud }) { $0.readAloud() }
+        add(.stopReadingAloud, "Stop Reading Aloud", ["stop reading", "stop speaking"],
+            symbol: "stop", opens: true, when: { _ in ReadAloud.shared.tab != nil }) { _ in ReadAloud.shared.stop() }
+        add(.pauseReadingAloud, "Pause Reading Aloud", ["pause reading", "pause speaking"],
+            symbol: "pause", opens: true, when: { _ in ReadAloud.shared.tab != nil && ReadAloud.shared.playing }) { _ in ReadAloud.shared.toggle() }
+        add(.resumeReadingAloud, "Resume Reading Aloud", ["resume reading", "continue reading aloud"],
+            symbol: "play", opens: true, when: { _ in ReadAloud.shared.tab != nil && !ReadAloud.shared.playing }) { _ in ReadAloud.shared.toggle() }
+        add(.linkHints, "Show Link Hints", ["link hints", "keyboard links", "click links with keyboard", "follow link by letter", "hint mode"],
+            symbol: "keyboard", opens: true, when: { $0.canHint }) { browser in
+                DispatchQueue.main.async { LinkHints.start(in: browser) }
+            }
+        add(.autoRefresh, "Auto Refresh…", ["auto reload", "refresh every few minutes", "reload every few minutes"],
+            symbol: "arrow.clockwise", opens: true, when: { $0.canAutoRefresh }) { browser in
+                DispatchQueue.main.async { browser.chooseAutoRefresh() }
+            }
+        add(.stopAutoRefresh, "Stop Auto Refresh", ["stop auto reload", "turn off auto refresh"],
+            symbol: "arrow.clockwise", when: { $0.autoRefreshes }) { browser in
+                if let tab = browser.active { AutoRefresh.shared.set(0, for: tab) }
+            }
+        add(.pageOutline, "Page Outline…", ["outline", "table of contents", "headings", "jump to heading"],
+            symbol: "list.bullet.indent", opens: true, when: { $0.canOutline }) { browser in
+                DispatchQueue.main.async { browser.showOutline() }
+            }
+        add(.fastForward, "Fast Forward", ["next page", "go to next page", "older posts"],
+            symbol: "forward.end", when: { $0.canFastForward }) { $0.fastForward() }
+        add(.rewind, "Rewind", ["back to start of site", "first page on this site"],
+            symbol: "backward.end", when: { $0.canRewind }) { $0.rewind() }
+        add(.searchEveryTile, "Search in Every Tile", ["search all tiles", "search every tile", "ask every tile", "search in all tiles"],
+            symbol: "square.grid.2x2", opens: true, when: { $0.showingTiles }) { browser in
+                DispatchQueue.main.async { browser.openFresh(.tiles) }
+            }
+        add(.liveClip, "New Live Clip", ["live clip", "clip part of page", "float part of page", "pin part of page", "live capture"],
+            symbol: "yab.element", opens: true, when: { $0.canClip }) { browser in
+                DispatchQueue.main.async { browser.toggleClipping() }
+            }
         add(.developerPanel, "Open Developer Panel…", ["developer panels"], symbol: "hammer", opens: true,
             when: page) { choose(.developerPanel, in: $0) }
         add(.showFullURL, "Show Full URL", ["full url"], symbol: "link",

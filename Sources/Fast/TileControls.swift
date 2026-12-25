@@ -8,21 +8,22 @@ struct TileBar: View {
     let group: TabTiles
 
     private var active: Bool { browser.activeID == tab.id }
+    private var target: Tab? { browser.tileLinkTarget(of: tab) }
 
     var body: some View {
         HStack(spacing: 2) {
             Menu {
                 ForEach(TilePattern.available(group.ids.count), id: \.rawValue) { pattern in
-                    Button {
-                        browser.arrangeTiles(pattern)
-                    } label: {
-                        if group.pattern == pattern {
-                            Label(pattern.rawValue, systemImage: "checkmark")
-                        } else {
-                            Text(pattern.rawValue)
-                        }
+                    choice(pattern.rawValue, chosen: group.pattern == pattern) { browser.arrangeTiles(pattern) }
+                }
+                Divider()
+                Menu("Open Links In") {
+                    choice("This Tile", chosen: target == nil) { browser.linkTile(tab, to: nil) }
+                    ForEach(browser.tileLinkTargets(of: tab)) { other in
+                        choice(other.label, chosen: target === other) { browser.linkTile(tab, to: other) }
                     }
                 }
+                Toggle("Scroll Tiles Together", isOn: Binding(get: { group.scrollsTogether }, set: { browser.scrollTilesTogether($0) }))
                 Divider()
                 if group.ids.first != tab.id {
                     Button("Make This the First Tab") { browser.moveTileToFront(tab.id) }
@@ -38,6 +39,13 @@ struct TileBar: View {
             .fixedSize()
             .accessibilityLabel("Tile layout")
             .keyTip("Tile Layout")
+
+            if let target {
+                mark("arrow.turn.down.right", title: "Links Open in \(target.label)") { browser.linkTile(tab, to: nil) }
+            }
+            if group.scrollsTogether {
+                mark("arrow.up.and.down", title: "Scroll Tiles Separately") { browser.scrollTilesTogether(false) }
+            }
 
             Button(action: select) {
                 Text(tab.label)
@@ -83,6 +91,27 @@ struct TileBar: View {
         if let page = tab.builtPage {
             BrowserWindows.shared.window(for: browser)?.makeFirstResponder(page)
         }
+    }
+
+    @ViewBuilder
+    private func choice(_ title: String, chosen: Bool, act: @escaping () -> Void) -> some View {
+        Button(action: act) {
+            if chosen { Label(title, systemImage: "checkmark") } else { Text(title) }
+        }
+    }
+
+    /// What this tile does with the others, while it does it. A click ends it.
+    private func mark(_ symbol: String, title: String, act: @escaping () -> Void) -> some View {
+        Button(action: act) {
+            Image(systemName: symbol)
+                .foregroundStyle(Color.accentColor)
+                .frame(width: 24, height: 24)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .focusable(false)
+        .accessibilityLabel(title)
+        .keyTip(title)
     }
 
     private func zoomButton(_ symbol: String, title: String, increase: Bool) -> some View {

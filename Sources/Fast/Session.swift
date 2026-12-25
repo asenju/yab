@@ -77,6 +77,27 @@ enum Session {
         var share: Double
     }
 
+    /// The tabs tiled in the window (TabTiles.swift), by where each stands
+    /// in `tabs`.
+    struct Tiles: Codable, Equatable {
+        var tabs: [Int]
+        var pattern: String
+        var shares: [Int: Double]
+        var links: [Int: Int]
+        var together: Bool
+
+        /// The same tiles in a row whose tabs moved, those with no place in
+        /// it left out. As on screen (TabTiles.keeping), a group that lost
+        /// one is a group only with three left.
+        func moved(_ at: (Int) -> Int?) -> Tiles? {
+            var out = self
+            out.tabs = tabs.compactMap(at)
+            guard out.tabs.count == tabs.count || out.tabs.count >= 3 else { return nil }
+            out.links = Dictionary(links.compactMap { from, to in at(from).flatMap { a in at(to).map { (a, $0) } } }, uniquingKeysWith: { first, _ in first })
+            return out
+        }
+    }
+
     struct Shape: Codable {
         var tabs: [Entry]
         var active: Int
@@ -88,6 +109,9 @@ enum Session {
         /// `active` is 0 beside it, which is all a Yab from before reads.
         /// Missing from a row left on a tab, and from sessions written before.
         var nothingInFront: Bool? = nil
+        /// Missing with no tiles, and from sessions written before they
+        /// were kept.
+        var tiles: Tiles? = nil
     }
 
     /// Whether a tab at this address is written down: a web page, or a page
@@ -268,8 +292,8 @@ enum Session {
 extension Session.Shape {
     /// A row with `front` in front, its place in `tabs`, below zero for one
     /// of the shared pins (SharedPins.swift), nil for none at all.
-    init(tabs: [Session.Entry], front: Int?, pairs: [Session.Pair]? = nil) {
-        self.init(tabs: tabs, active: front ?? 0, pairs: pairs, nothingInFront: front == nil ? true : nil)
+    init(tabs: [Session.Entry], front: Int?, pairs: [Session.Pair]? = nil, tiles: Session.Tiles? = nil) {
+        self.init(tabs: tabs, active: front ?? 0, pairs: pairs, nothingInFront: front == nil ? true : nil, tiles: tiles)
     }
 
     /// The place of the tab in front, below zero for a shared pin, nil when

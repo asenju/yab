@@ -100,6 +100,9 @@ struct SplitMenuCommands: View {
         tileAction(.tileThreeTabs)
         tileAction(.tileFourTabs)
         tileAction(.separateTiledTabs)
+        tileAction(Command.unlinkTile.available(in: browser) ? .unlinkTile : .linkNextTile)
+        tileAction(browser.visibleTiles?.scrollsTogether == true ? .scrollTilesApart : .scrollTilesTogether)
+        tileAction(.searchEveryTile)
     }
 }
 

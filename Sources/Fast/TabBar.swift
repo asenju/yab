@@ -2637,6 +2637,7 @@ private struct TabPill: View, Equatable {
                     Symbol("incognito", size: 9)
                         .foregroundStyle(color.opacity(0.7))
                 }
+                RefreshMark(tab: tab, tint: color)
                 // Gone on from where it was kept: a slash, then the page
                 // it is on, as Arc's pinned tab says it (PinnedHome.swift).
                 if away {
@@ -3495,6 +3496,9 @@ struct TabMenu: View {
         // memory until it is clicked again.
         Button("Put Tab to Sleep", mark: "yab.sleepa") { browser.sleep([tab], byHand: true) }
             .disabled(!browser.canSleep([tab], byHand: true))
+        if browser.canSnooze(tab) {
+            Button("Snooze Tab…", mark: "clock") { browser.askSnooze([tab]) }
+        }
         // Its site never put to sleep, Chrome's "Always keep this site
         // active", or let sleep again (AwakeSites).
         if let site = AwakeSites.site(from: tab.address?.host() ?? ""), tab.address?.scheme?.hasPrefix("http") == true {

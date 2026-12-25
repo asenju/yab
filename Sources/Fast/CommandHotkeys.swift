@@ -15,7 +15,10 @@ extension Command {
         case .showSiteButtons: .hideSiteButtons
         case .allowSiteSleep: .keepSiteAwake
         case .unmuteSite: .muteSite
+        case .stopReadingAloud: .readAloud
+        case .resumeReadingAloud: .pauseReadingAloud
         case .hideChat: .showChat
+        case .hideWebPanel: .showWebPanel
         case .showSiteURL: .showFullURL
         case .exitFullScreen: .fullScreen
         case .darkTheme: .lightTheme
@@ -29,7 +32,13 @@ extension Command {
     var shortcutID: String { "command." + shortcutCommand.rawValue }
     /// The one key for both states says what it does, not which way it goes.
     var shortcutTitle: String { shortcutCommand == .lightTheme ? "Toggle Light and Dark Mode" : title }
-    var defaultHotkey: Hotkey? { shortcutCommand == .tidyTabs ? Hotkey("t", [.control, .command]) : nil }
+    var defaultHotkey: Hotkey? {
+        switch shortcutCommand {
+        case .tidyTabs: Hotkey("t", [.control, .command])
+        case .linkHints: Hotkey("l", [.control, .command])
+        default: nil
+        }
+    }
 }
 
 /// Derived from the command field's catalog, never a second list of actions.

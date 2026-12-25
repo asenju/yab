@@ -176,6 +176,8 @@ enum AppStartup {
     /// Mail, or goes there first, has it at once (`mailNow`).
     static func meetingsAndMail(for browser: Browser) {
         Startup.later("meetings") { if !Headless.hidden { Meetings.shared.start() } }
+        // Hidden too: a tab due comes back whoever opened Yab.
+        Startup.later("snooze") { SnoozedTabs.shared.start() }
         Startup.later("mail") { [weak browser] in
             guard let browser else { return }
             mailNow(browser)

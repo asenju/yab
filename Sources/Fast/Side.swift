@@ -3859,6 +3859,7 @@ struct SideRow: View {
                     Symbol("incognito", size: 9)
                         .foregroundStyle(color.opacity(0.7))
                 }
+                RefreshMark(tab: tab, tint: color)
                 // Gone on from where it was kept: a slash, then the page
                 // it is on, as Arc's pinned tab says it (PinnedHome.swift).
                 if away {

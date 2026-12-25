@@ -929,7 +929,7 @@ extension Browser {
         // somewhere else, which that row never takes you.
         var recentURLs: [ObjectIdentifier: Set<URL>] = [:]
         let recent = off.contains(.recent) ? [] : tabs.filter { $0.id != activeID && !$0.isBlank && $0.address != nil && !$0.bench }
-            .filter { asked != .split || splitTakes($0) }
+            .filter(fieldTakes)
             .filter { tab in tab.shy || tab.address.map { !kept.contains(FieldFavorite.page($0)) } ?? false }
             .sorted { $0.touched > $1.touched }
             // One row per page, keeping the last tab used. Separate sign-ins

@@ -76,14 +76,15 @@ extension Browser {
         let remaining = group.ids.filter { id in
             tabs.contains { $0.id == id && !$0.gone } && pair(of: id) == nil
         }
-        guard remaining != group.ids else { return group }
-        return remaining.count >= 3 ? TabTiles(ids: remaining) : nil
+        return group.keeping(remaining)
     }
 
     func reconcileTiles(previous: [Tab]) {
         guard let tiles else { return }
         let kept = standing(tiles)
         if kept != tiles { setTiles(kept, previous: previous) }
+        // A tab made again under the same id was told nothing yet.
+        if let kept { for tab in tabs where kept.ids.contains(tab.id) { tab.tileRole = kept.role(of: tab.id) } }
     }
 
     /// The tiles parked with a space (`Parked`), as it comes back. Its tabs
@@ -93,11 +94,12 @@ extension Browser {
         for tab in tabs where !isTiled(tab.id) { tab.setTiledZoom(false) }
     }
 
-    private func setTiles(_ group: TabTiles?, previous: [Tab]) {
+    func setTiles(_ group: TabTiles?, previous: [Tab]) {
         let old = tiles?.ids ?? []
         let new = group?.ids ?? []
         for tab in previous where old.contains(tab.id) && !new.contains(tab.id) {
             tab.setTiledZoom(false)
+            tab.tileRole = []
         }
         for tab in tabs where new.contains(tab.id) && !old.contains(tab.id) {
             tab.setTiledZoom(true)

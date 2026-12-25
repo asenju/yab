@@ -99,7 +99,7 @@ extension Browser {
     /// The address changed. If it settles there without a load finishing
     /// a page moving itself along, it is remembered as a visit too.
     func noticeMove(_ tab: Tab, to url: URL) {
-        guard !tab.shy, !tab.bench, url.scheme == "http" || url.scheme == "https" else { return }
+        guard !tab.shy, !tab.bench, LiveClip.of(tab) == nil, url.scheme == "http" || url.scheme == "https" else { return }
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self, weak tab] in
             guard let self, let tab, tab.address == url, tab.builtPage?.isLoading == false,
                   !DiaryPage.fresh(tab.id, url) else { return }
@@ -114,8 +114,9 @@ extension Browser {
     /// neither History nor the field. Its load finishing later gives History
     /// its title only.
     func noticeCommit(_ tab: Tab, at url: URL?) {
-        DiaryPage.counted[tab.id] = nil
-        guard let url, !tab.shy, !tab.bench, url.scheme == "http" || url.scheme == "https" else { return }
+        // Auto Refresh loading the same page again is no visit.
+        DiaryPage.counted[tab.id] = AutoRefresh.shared.reloading(tab, to: url) ? url : nil
+        guard let url, !tab.shy, !tab.bench, LiveClip.of(tab) == nil, url.scheme == "http" || url.scheme == "https" else { return }
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self, weak tab] in
             guard let self, let tab, tab.address == url, tab.builtPage?.isLoading == true, DiaryPage.counted[tab.id] == nil else { return }
             DiaryPage.counted[tab.id] = url

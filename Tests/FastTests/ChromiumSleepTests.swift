@@ -86,7 +86,7 @@ struct ChromiumSleepTests {
     @Test(.enabled(if: ForcedEngine.chromium, "Needs the signed own-CEF app"))
     func aSleepingTabRecoversAfterItsHelperIsLost() async throws {
         let browser = Browser(windowID: UUID())
-        let url = URL(string: "data:text/html,<title>Sleeping%20recovery</title>")!
+        let url = URL(string: "data:text/html,%3Ctitle%3ESleeping%20recovery%3C/title%3E")!
         let tab = browser.open(url, foreground: true)
         defer { for tab in browser.tabs { tab.close() } }
         let old = try #require(tab.builtPage as? ChromiumPage)

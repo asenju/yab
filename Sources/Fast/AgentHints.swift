@@ -1925,6 +1925,7 @@ struct PageFoot: View {
     @ObservedObject private var line = TaskLine.shared
     @ObservedObject private var agents = Agents.shared
     @ObservedObject private var debugger = ExtensionDebugger.shared
+    @ObservedObject private var aloud = ReadAloud.shared
     @Environment(\.accessibilityReduceMotion) private var still
     /// How tall the agent's side of the foot stands, its 14 off the foot
     /// with it: anything more is a plate Measure's dock stands on.
@@ -1949,6 +1950,10 @@ struct PageFoot: View {
                 MeasureDock(tab: tab, model: tab.measureModel)
                     .padding(.bottom, stacked ? agentHeight + 8 : 14)
                     .transition(still ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+            } else if aloud.tab?.id == tab.id {
+                AloudDock(tab: tab, aloud: aloud)
+                    .padding(.bottom, stacked ? agentHeight + 8 : 14)
+                    .transition(still ? .opacity : .move(edge: .bottom).combined(with: .opacity))
             } else if debugged {
                 // An extension driving the tab with chrome.debugger.
                 ExtensionDebuggerDock(tab: tab)
@@ -1957,6 +1962,7 @@ struct PageFoot: View {
             }
         }
         .animation(Motion.arrive, value: debugged)
+        .animation(Motion.arrive, value: aloud.tab?.id == tab.id)
         .animation(still ? nil : Motion.reshape, value: stacked)
         .animation(Motion.arrive, value: tab.measuring)
         // Only a question makes room. A draft's line and an answer float

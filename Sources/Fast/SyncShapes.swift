@@ -640,7 +640,9 @@ enum SyncShapes {
             return Session.Pair(first: a, second: b, share: pair.share)
         }
         let placed = front.flatMap { $0 < 0 ? $0 : active.flatMap { at[$0] } }
-        return Session.Shape(tabs: entries, front: placed, pairs: kept2.isEmpty ? nil : kept2)
+        // Tiles are this Mac's own: kept, on the tabs still here.
+        let tiles = here.tiles?.moved { i in here.tabs.indices.contains(i) ? here.tabs[i].id.flatMap { at[$0] } : nil }
+        return Session.Shape(tabs: entries, front: placed, pairs: kept2.isEmpty ? nil : kept2, tiles: tiles)
     }
 
     // MARK: Bookmarks

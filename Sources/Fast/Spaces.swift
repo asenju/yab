@@ -1186,8 +1186,10 @@ extension Browser {
             let gone = Set(leaving.map(\.id))
             writeRow(leaving, active: activeID, space: id, pairs: pairs.filter { gone.contains($0.first) && gone.contains($0.second) }, now: true)
             row = Parked(tabs: leaving, active: activeID)
-        } else if let kept = parked.removeValue(forKey: id) {
+        } else if let kept = parked[id] {
+            // Written with its tiles, which are read from `parked`.
             writeRow(kept.tabs, active: kept.active, space: id, pairs: kept.pairs, now: true)
+            parked[id] = nil
             kept.tabs.forEach { $0.close() }
         }
         spaces[at].ownSignIns = own
@@ -1672,7 +1674,7 @@ extension Browser {
     /// here, for the caller's own new tab.
     @discardableResult
     func routePageLink(_ url: URL, from source: Tab?, foreground: Bool) -> Bool {
-        guard let target = LinkRoutes.shared.pageLinkSpace(for: url, from: source, in: self),
+        guard let target = LinkRoutes.shared.pageLinkSpace(for: url, from: source, in: self) ?? webPanel.linkSpace(for: source),
               let to = spaces.first(where: { $0.id == target }) else { return false }
         if foreground {
             // After WebKit's question is answered: the switch parks the

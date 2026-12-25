@@ -267,6 +267,10 @@ enum Command: String, CaseIterable {
     case fullScreen, undoBrowserAction, showChat, hideChat, takeOverAgent, handBackAgent, stopAgent
     case muteCall, unmuteCall, joinMeeting, openMeetingThread, inspectElement, errorsAndNetwork, measurePage
     case tileTwoTabs, tileThreeTabs, tileFourTabs, separateTiledTabs
+    case linkNextTile, unlinkTile, scrollTilesTogether, scrollTilesApart, searchEveryTile, liveClip
+    case openWebPanel, showWebPanel, hideWebPanel, snoozeTab, snoozedTabs, highlightSelection
+    case highlights, readAloud, stopReadingAloud, pauseReadingAloud, resumeReadingAloud, linkHints
+    case autoRefresh, stopAutoRefresh, pageOutline, fastForward, rewind
     case focusOtherHalf, swapHalves, developerPanel, showFullURL, showSiteURL, lightTheme, darkTheme
     case systemTheme, shortcuts, importBrowser, copyDiagnostics, tab1, tab2, tab3
     case tab4, tab5, tab6, tab7, tab8, lastTab

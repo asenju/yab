@@ -24,6 +24,12 @@ extension MeasureRelay: WKScriptMessageHandler {
     }
 }
 
+extension TileRelay: WKScriptMessageHandler {
+    func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+        receive(PageScriptMessage(message))
+    }
+}
+
 extension JSONRelay: WKScriptMessageHandler {
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
         receive(PageScriptMessage(message))

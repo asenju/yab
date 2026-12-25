@@ -82,6 +82,7 @@ final class Browser: NSObject, ObservableObject, Relaying {
     var menuBack: Bool { Narrow.menu ? menuFront.now.back : active?.canGoBack == true }
     var menuForward: Bool { Narrow.menu ? menuFront.now.forward : active?.canGoForward == true }
     /// Tab › Keep Tab: some tab picked can be kept.
+    func menuCan(_ command: Command) -> Bool { menuFront.now.can.contains(command) }
     var menuKeepable: Bool { Narrow.menuAddress ? menuFront.now.keepable : chosen.contains { $0.keepable } }
     /// View › Show Buttons on …: the skill for the site in front, if any.
     var menuSiteSkill: String? {
@@ -350,6 +351,11 @@ final class Browser: NSObject, ObservableObject, Relaying {
     /// the arrangement until the user returns to a member of the group.
     var tiles: TabTiles? {
         willSet { relay.send(\.tiles, newValue) }
+        didSet {
+            guard tiles != oldValue else { return }
+            tellTiles(from: oldValue)
+            rememberSession()
+        }
     }
 
     /// Which tab each stage shows. Read while drawing, changed
@@ -1088,7 +1094,8 @@ final class Browser: NSObject, ObservableObject, Relaying {
     /// What the field asking for somewhere new makes of the place it is
     /// given: a tab of its own beside the page (⌘T, the plus), or the half
     /// beside the page (Split View). ⌘N asks in a window of its own.
-    enum Asked { case tab, split }
+    /// Or, `tiles`, every tile on screen at once (Search in Every Tile).
+    enum Asked { case tab, split, tiles }
     /// ⌘T or Split View over a page: the field stands over the page as
     /// ⌘L's does, but empty and asking for somewhere new, and what it opens
     /// comes with a tab or a half of its own. Nothing is made
@@ -1114,6 +1121,7 @@ final class Browser: NSObject, ObservableObject, Relaying {
         switch asking {
         case .tab: "Open in New Tab"
         case .split: "Open in Split View"
+        case .tiles: "Open in Every Tile"
         case nil: "Open"
         }
     }
@@ -1125,6 +1133,7 @@ final class Browser: NSObject, ObservableObject, Relaying {
         switch asking {
         case .tab: "yab.tab.plus"
         case .split: "yab.split.plus"
+        case .tiles: "square.grid.2x2"
         case nil: "yab.globe.right"
         }
     }
@@ -1391,6 +1400,14 @@ final class Browser: NSObject, ObservableObject, Relaying {
     /// True while the pointer is picking things to hide.
     private(set) var veiling = false {
         willSet { relay.send(\.veiling, newValue) }
+        didSet { if !veiling { clipping = false } }
+    }
+    /// What is pointed at becomes a live clip, not hidden (LiveClip.swift).
+    private(set) var clipping = false
+
+    func toggleClipping() {
+        if !veiling { clipping = canClip }
+        if veiling || clipping { toggleHiding() }
     }
 
     var hereHost: String? { curtain.host(of: active?.address) }
@@ -1410,6 +1427,7 @@ final class Browser: NSObject, ObservableObject, Relaying {
 
     /// ⌘Z, while pointing: the last thing you took off comes back.
     func undoHiding() {
+        if clipping { return }
         if let tab = active, BoostEditor.shared.owns(tab), let last = BoostEditor.shared.look.hidden.last {
             BoostEditor.shared.restoreGroup(last)
             return
@@ -2718,6 +2736,8 @@ final class Browser: NSObject, ObservableObject, Relaying {
 
     /// ⇧⌘2: a part of the page, framed and on the clipboard (Capture.swift).
     @ObservationIgnored private(set) lazy var capture = Capture(self)
+    /// The site docked beside the page (WebPanel.swift).
+    @ObservationIgnored private(set) lazy var webPanel = WebPanel(of: self)
 
     /// ⌘A's offer on a page: copy it, as Markdown, or as a file for an
     /// agent (PageCopy.swift). Not published, for the same reason.
@@ -3340,6 +3360,7 @@ final class Browser: NSObject, ObservableObject, Relaying {
             warmSpare()
             askNew()
         }
+        bringBackTiles(row.tiles)
         // Only the one you were looking at actually loads, and its other
         // half, if it had one. Hidden for agents, none yet (Headless.show).
         if Headless.hidden { tidy(atLaunch: true); return }
@@ -3352,6 +3373,7 @@ final class Browser: NSObject, ObservableObject, Relaying {
         if windowID == nil, Startup.flag("SPARE_SOON") {
             Startup.later("spare") { [weak self] in self?.keepSpare(in: 0.05) }
         }
+        if let active, showingTiles { wakePartner(of: active) }
         if let active, let other = partner(of: active) { _ = other.wake() }
         tidy(atLaunch: true)
     }
@@ -3465,11 +3487,12 @@ final class Browser: NSObject, ObservableObject, Relaying {
         }
         // Below zero: left on one of the shared pins, found once they lead
         // the row (Browser.joinShared).
-        if let at = saved.front, at < 0 { return Parked(tabs: row, active: nil, pairs: pairs, sharedFront: -1 - at) }
+        let tiles = saved.tiles.flatMap { TabTiles($0, made: made) }
+        if let at = saved.front, at < 0 { return Parked(tabs: row, active: nil, pairs: pairs, tiles: tiles, sharedFront: -1 - at) }
         // Left with none in front, or on a tab gone since: none in front
         // again, as in Arc, never the first pin or folder tab instead.
         let here = saved.front.flatMap { made[$0] }
-        return Parked(tabs: row, active: fresh ? nil : here, pairs: pairs, fresh: fresh)
+        return Parked(tabs: row, active: fresh ? nil : here, pairs: pairs, tiles: tiles, fresh: fresh)
     }
 
     /// The blocker switched on or off for a site, from Settings or the
@@ -3764,7 +3787,8 @@ final class Browser: NSObject, ObservableObject, Relaying {
             space: space,
             window: shared ? nil : windowID,
             shared ? .init(tabs: entries, active: 0, pairs: kept.isEmpty ? nil : kept)
-                : .init(tabs: entries, front: front, pairs: kept.isEmpty ? nil : kept)
+                : .init(tabs: entries, front: front, pairs: kept.isEmpty ? nil : kept,
+                        tiles: (space == spaceID ? tiles : parked[space]?.tiles)?.saved(at: written))
         )
         // The shared row with any row that holds some of them, and with the
         // row on screen of a space that shows them, the last one unpinned
@@ -5368,6 +5392,7 @@ final class Browser: NSObject, ObservableObject, Relaying {
     /// Kept tabs removed by hand, kept again by ⌘Z: in the folder they
     /// left, which comes back with them if it went with its last tab.
     private func rekeep(_ back: [(Tab, Ghost)]) {
+        SnoozedTabs.shared.reopened(back.map(\.1))
         // In the order they stood among the kept, each where it was.
         for (tab, ghost) in back.sorted(by: { ($0.1.keptAt ?? .max) < ($1.1.keptAt ?? .max) }) where ghost.kept {
             keepTabs([tab], in: ghost.nest, at: keptSpot(for: ghost, besides: tab))
@@ -5447,7 +5472,7 @@ final class Browser: NSObject, ObservableObject, Relaying {
 
     /// The closed, written back once. A dozen, but never by cutting into the
     /// latest batch: ⌘⇧T after closing twenty brings back twenty.
-    private func keepGhosts(_ list: [Ghost]) {
+    func keepGhosts(_ list: [Ghost]) {
         let latest = list.last?.batch
         var list = list
         while list.count > 12, let first = list.first, first.batch == nil || first.batch != latest {
@@ -6864,6 +6889,7 @@ final class Browser: NSObject, ObservableObject, Relaying {
             return self.activeID == tab.id && self.tabs.contains { $0 === tab }
         }
         tab.delegate = self
+        tab.onTile = { [weak self] tab, word in self?.heardTile(tab, word) }
         tab.onNavigate = { [weak self] url in
             HTTPNavigation(input: self?.fieldNavigationInput, destination: url)
         }
@@ -6874,7 +6900,13 @@ final class Browser: NSObject, ObservableObject, Relaying {
         tab.onCapture = { [weak self] tab in self?.captureChanged(tab) }
         tab.onShare = { [weak self] tab, body, frame in self?.shareAsked(tab, body, frame) }
         tab.onPick = { [weak self] tab, selector, label, note, rect in
-            guard let self, let host = curtain.host(of: tab.address) else { return }
+            guard let self else { return }
+            if clipping {
+                toggleHiding()
+                clip(selector, label: label, in: tab)
+                return
+            }
+            guard let host = curtain.host(of: tab.address) else { return }
             if BoostEditor.shared.picked(tab, selector: selector, label: label, rect: rect) { return }
             curtain.hide(selector, label: label, note: note, on: host)
             let css = curtain.css(on: host)
@@ -6906,6 +6938,7 @@ final class Browser: NSObject, ObservableObject, Relaying {
         tab.onSearchName = { [weak self] _ in self?.searchEngine.name ?? Engine.name }
         tab.onSelectionCommand = { [weak self] tab, command in
             guard let self else { return }
+            if command == PageHighlights.command.id { self.highlight(in: tab, selected: true); return }
             self.selectionCommands.open(on: tab, command: command)
         }
         tab.onSelectionMenu = { [weak self] _ in
@@ -7604,6 +7637,8 @@ final class Browser: NSObject, ObservableObject, Relaying {
                 if case .command(.importYabPasswords) = thing.0.kind { return nil }
                 // One that acts leads only when called by its whole name,
                 // "site controls": a start of it, "clo", is not yet meant.
+                if case .command(let command) = thing.0.kind, MenuCommands.byWholeName.contains(command),
+                   !calledByName(thing.0, text) { return nil }
                 if case .command(let command) = thing.0.kind, !command.opens(in: self),
                    command.title(in: self).lowercased() != text.trimmingCharacters(in: .whitespaces).lowercased() { return nil }
                 if case .page(let what) = thing.0.kind,
@@ -8001,7 +8036,7 @@ final class Browser: NSObject, ObservableObject, Relaying {
         let rows = pool
             .filter { owner, tab, _ in (owner !== self || tab.id != activeID) && !tab.isBlank && tab.shy == privately && !Agents.shared.sealed(tab) }
             // Split View's field: only the ones that can go beside the page.
-            .filter { _, tab, _ in asked != .split || splitTakes(tab) }
+            .filter { _, tab, _ in fieldTakes(tab) }
             .filter { _, tab, _ in
                 guard let url = tab.address else { return false }
                 let address = Address.pretty(url)
@@ -8875,6 +8910,8 @@ final class Browser: NSObject, ObservableObject, Relaying {
             let page = active
             let tab = open(url, foreground: page == nil, from: source)
             if let page, canCarry(tab, beside: page) { split(tab, with: page) } else { select(tab) }
+        case .tiles:
+            openInEveryTile(url)
         case .tab:
             // Cmd-T's new site uses the destination's sign-ins from its first
             // load. Existing-tab rows and Cmd-L never enter this route.
@@ -8935,7 +8972,11 @@ final class Browser: NSObject, ObservableObject, Relaying {
             if let self, let tab, let held {
                 self.pageTranslation.again(tab, held, after: leaving ? .milliseconds(200) : .zero)
             }
-            guard !worked else { return }
+            guard !worked else {
+                // The words being read are no longer the ones shown.
+                if let tab { ReadAloud.shared.left(tab) }
+                return
+            }
             self?.announce("No article on this page", mark: "book.open")
         }
     }
@@ -9139,7 +9180,11 @@ extension Browser {
         // space. Peek shares outside storage with Small Window, but is
         // not one: its links must not acquire a separate little window.
         // Scripted popups still take their window and keep their opener.
-        let peekLink = parent != nil && parent === peeking && action.kind == .linkActivated && !popup
+        // Nor is the web panel.
+        let peekLink = parent != nil && (parent === peeking || parent === webPanel.tab) && action.kind == .linkActivated && !popup
+        if let parent, parent === webPanel.tab, !popup, action.kind == .linkActivated || menuForeground != nil,
+           let url = action.request.url,
+           routePageLink(url, from: parent, foreground: menuForeground ?? modifiedForeground ?? true) { reply(nil); return }
         // A plain target=_blank link stays in Small Window, as Little
         // Arc does, so Back uses that window's own history. Explicit new
         // tabs still go to the row; any other window the page opens, a
@@ -9347,6 +9392,7 @@ extension Browser {
     @discardableResult
     func closePeekTab(_ tab: Tab) -> Bool {
         guard !isLive(tab) else { return false }
+        if tab === webPanel.tab { webPanel.close(); return true }
         if peeking === tab {
             closePeek()
             return true
@@ -9478,6 +9524,7 @@ extension Browser {
     func letGo() {
         fullscreenDeparture.stop()
         stopWatching()
+        LiveClip.closeAll(of: self)
         for tab in tabs + parkedTabs + outside { tab.close() }
     }
 
@@ -10069,6 +10116,11 @@ extension Browser: PageEvents {
             }
         }
         if action.targetIsMainFrame == true {
+            // Auto Refresh never sends a form again (AutoRefresh.swift).
+            if AutoRefresh.shared.resends(action, in: tab(owning: page)) { return decisionHandler(.cancel) }
+            if let tab = tab(owning: page), tab.builtPage === page {
+                tab.posted = (action.request.httpMethod ?? "GET").uppercased() == "GET" ? nil : action.request.url
+            }
             OpenTrace.mark("policy.action")
             OpenTrace.watchBusy()
             // Back or Forward from the page itself (history.back(), a
@@ -10246,6 +10298,12 @@ extension Browser: PageEvents {
         // ⌥-click opens it in Split View beside.
         if action.kind == .linkActivated,
            ["http", "https"].contains(scheme) {
+            // A clip shows its one place: a link in it is a tab.
+            if let clip = LiveClip.of(tab(owning: page)), url.absoluteString.split(separator: "#").first != page.url?.absoluteString.split(separator: "#").first {
+                clip.open(url)
+                decisionHandler(.cancel)
+                return
+            }
             let flags = action.modifierFlags.intersection([.command, .shift, .option, .control])
             let middle = Self.middleClick(action.buttonNumber)
             // ⇧-click previews from any tab. A plain click from a pin or a
@@ -10517,7 +10575,7 @@ extension Browser: PageEvents {
             tab.uncover()
             tab.returnToPlace()
             tab.returnTyped()
-            if !tab.shy && !tab.bench { history(for: tab).record(url, title: tab.title, space: visitSpace(tab)) }
+            if !tab.shy && !tab.bench && LiveClip.of(tab) == nil && !AutoRefresh.shared.reloading(tab, to: url) { history(for: tab).record(url, title: tab.title, space: visitSpace(tab)) }
             return
         }
         if floating == tab.id, floater.kind == .video, picturing == nil { refloat(tab) }
@@ -10540,7 +10598,8 @@ extension Browser: PageEvents {
         warmDrafts(tab)
         // A PDF: whether it has a form, for Fill & Sign's plate.
         tab.paper.finished(tab)
-        guard !tab.shy, !tab.bench else { return }
+        // A clip loads its page again by itself, which is no visit.
+        guard !tab.shy, !tab.bench, LiveClip.of(tab) == nil else { return }
         // With ⌘-click folders on: Haiku started now for the next one's name.
         LinkFolders.warm(tab, in: self)
         // A manager Yab unlocks, its own unlock page in a tab: unlocked there.

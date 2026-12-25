@@ -176,7 +176,8 @@ enum KeptEverywhere {
             guard let a = at[pair.first], let b = at[pair.second], a != b else { return nil }
             return Session.Pair(first: a, second: b, share: pair.share)
         }
-        return Joined(shape: Session.Shape(tabs: restored + strays + today, front: front, pairs: pairs.isEmpty ? nil : pairs),
+        return Joined(shape: Session.Shape(tabs: restored + strays + today, front: front, pairs: pairs.isEmpty ? nil : pairs,
+                                           tiles: own.tiles?.moved { at[$0] }),
                       keyed: list.count + strays.count, strays: strays.count, fresh: own.tabs.isEmpty)
     }
 
@@ -199,7 +200,7 @@ enum KeptEverywhere {
             guard let a = at[pair.first], let b = at[pair.second], a != b else { return nil }
             return Session.Pair(first: a, second: b, share: pair.share)
         }
-        return Session.Shape(tabs: list + rest, front: front, pairs: pairs.isEmpty ? nil : pairs)
+        return Session.Shape(tabs: list + rest, front: front, pairs: pairs.isEmpty ? nil : pairs, tiles: shape.tiles?.moved { at[$0] })
     }
 
     /// Today's in every window turned on or off, for every window

@@ -1168,6 +1168,9 @@ final class Tab: ObservableObject, Identifiable, Relaying {
     /// Something typed and not yet sent, as the page last said (Forms.swift).
     /// Kept for a page that may stop answering: then it can't be asked.
     var draft = false
+    /// Where the last main-frame load that sent a form went; nil after an
+    /// ordinary one.
+    @ObservationIgnored var posted: URL?
     /// Stuck out of sight while holding a draft: asked about on coming back
     /// (Stuck.swift).
     var stuckDraft = false
@@ -1635,6 +1638,15 @@ final class Tab: ObservableObject, Identifiable, Relaying {
         willSet { relay.send(\.measuring, newValue) }
     }
     private let measureRelay = MeasureRelay()
+    private let tileRelay = TileRelay()
+    /// What this tab's page tells while it is a tile (TileLinks.swift).
+    @ObservationIgnored var tileRole: TileRole = [] {
+        didSet { if tileRole != oldValue { pushTileRole() } }
+    }
+    @ObservationIgnored var tileFollow = TileFollow()
+    /// The script was in a page of this tab, which may be gone back to.
+    @ObservationIgnored var tileTold = false
+    @ObservationIgnored var onTile: ((Tab, TileWord) -> Void)?
     private let itemRelay = ItemRelay()
     /// What Measure's dock shows (MeasureDock.swift), heard from the page.
     let measureModel = MeasureModel()
@@ -2188,6 +2200,7 @@ final class Tab: ObservableObject, Identifiable, Relaying {
         (WatchRelay.name, { .plain($0.watchRelay) }),
         (JSONRelay.name, { .plain($0.jsonRelay) }),
         (MeasureRelay.name, { .plain($0.measureRelay) }),
+        (TileRelay.name, { .plain($0.tileRelay) }),
         (TopDragRelay.name, { _ in .plain(TopDragRelay.shared) }),
         (ItemRelay.name, { .plain($0.itemRelay) }),
         (PasskeyRelay.name, { .replying($0.passkeyRelay) }),
@@ -2225,6 +2238,7 @@ final class Tab: ObservableObject, Identifiable, Relaying {
         watchRelay.tab = self
         jsonRelay.tab = self
         measureRelay.tab = self
+        tileRelay.tab = self
         itemRelay.tab = self
         guard let entry = Self.relays.first(where: { $0.name == name }), case .plain(let receiver) = entry.handler(self) else { return nil }
         return receiver as? any PageScriptReceiving
@@ -2251,6 +2265,9 @@ final class Tab: ObservableObject, Identifiable, Relaying {
         darkCommitted()
         recorder.committed(builtPage?.url)
         measureAgain()
+        tileRoleAgain()
+        ReadAloud.shared.left(self)
+        PageHighlights.shared.mark(self)
         unreadable()
         reader = false
         reading = 0
@@ -2560,6 +2577,7 @@ final class Tab: ObservableObject, Identifiable, Relaying {
         watchRelay.tab = self
         jsonRelay.tab = self
         measureRelay.tab = self
+        tileRelay.tab = self
         itemRelay.tab = self
         callRelay.tab = self
         shareRelay.tab = self
@@ -3287,6 +3305,9 @@ final class Tab: ObservableObject, Identifiable, Relaying {
         hearPage()
         recorder.committed(builtPage?.url)
         measureAgain()
+        tileRoleAgain()
+        ReadAloud.shared.left(self)
+        PageHighlights.shared.mark(self)
         before = nil
         drawn = false
         answered = true
@@ -3860,6 +3881,8 @@ final class Tab: ObservableObject, Identifiable, Relaying {
                 self.pending = url
                 self.sleepingChromium = chromium
                 self.builtPage = nil
+                // Its marks went with the document; only the voice is left.
+                ReadAloud.shared.left(self)
                 chromium.events = nil; chromium.stateEvents = nil
                 chromium.removeFromSuperview()
                 self.loading = false
@@ -4689,6 +4712,7 @@ final class Tab: ObservableObject, Identifiable, Relaying {
         // the picture it slept with, if any (`cover`).
         PageStills.shared.forget(id)
         ChatBusy.left(self)
+        ReadAloud.shared.left(self)
         deaf = nil
         deafAsked = false
         deafQuiet = .distantPast
@@ -5278,6 +5302,7 @@ extension Tab: PageStateEvents {
                 self.address = fresh
                 guard !LinkGap.cut("url.extra") else { return }
                 Boosts.shared.moved(self)
+                PageHighlights.shared.mark(self)
                 if moved {
                     self.tone = nil
                     self.icon = Tab.ownIcon(fresh) ?? Favicons.shared.pageIcon(fresh)
