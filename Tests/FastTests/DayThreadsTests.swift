@@ -56,6 +56,10 @@ struct DayThreadsTests {
         #expect(threads.map(\.pages.count) == [3, 4, 3])
         #expect(threads[1].pages.map(\.host) == ["dia.com", "arc.net", "reddit.com", "docs.google.com"])
         #expect(threads.map(\.order) == [0, 1, 2])
+        // A thread ending at the lower bound counts. One starting at the upper bound doesn't.
+        let middle = await diary.threads(from: threads[1].end, to: threads[2].start)
+        #expect(middle == [threads[1]])
+        #expect(await diary.thread(threads[1].id) == threads[1])
         #expect(threads.allSatisfy { !$0.open })
         // Named by the page gone back to, before any model.
         #expect(threads[1].name == "Dia Pro")

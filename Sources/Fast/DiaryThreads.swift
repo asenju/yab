@@ -313,16 +313,22 @@ extension Diary {
         await withCheckedContinuation { done in queue.async { done.resume(returning: self.threadStats) } }
     }
 
+    private static let threadColumns = "id, day, space, start, end, topic, name, done, summary, named, hue"
+
     func threadsNow(from: Date, to: Date) -> [DayThread] {
         guard db != nil else { return [] }
-        let rows = query("SELECT id FROM threads WHERE end >= ? AND start < ? ORDER BY start", [from.timeIntervalSince1970, to.timeIntervalSince1970])
-        return rows.compactMap { ($0[0] as? Int64).flatMap(threadNow) }
+        let rows = query("SELECT \(Diary.threadColumns) FROM threads WHERE end >= ? AND start < ? ORDER BY start",
+                         [from.timeIntervalSince1970, to.timeIntervalSince1970])
+        return rows.compactMap(readThread)
     }
 
     func threadNow(_ id: Int64) -> DayThread? {
-        guard db != nil,
-              let row = query("SELECT id, day, space, start, end, topic, name, done, summary, named FROM threads WHERE id = ?", [id]).first
-        else { return nil }
+        guard db != nil else { return nil }
+        return query("SELECT \(Diary.threadColumns) FROM threads WHERE id = ?", [id]).first.flatMap(readThread)
+    }
+
+    private func readThread(_ row: SQLiteRow) -> DayThread? {
+        guard let id = row[0] as? Int64 else { return nil }
         let day = row[1] as? String ?? ""
         let visits = query("""
         SELECT v.key, v.at, p.url, p.title, p.host FROM visits v JOIN pages p ON p.key = v.key
@@ -343,7 +349,7 @@ extension Diary {
         guard pages.count >= DayThreads.least else { return nil }
         let start = Date(timeIntervalSince1970: row.double(3) ?? 0)
         let end = Date(timeIntervalSince1970: row.double(4) ?? 0)
-        let order = Int(int("SELECT hue FROM threads WHERE id = ?", [id]) ?? 0)
+        let order = Int(row[10] as? Int64 ?? 0)
         var acts: [DayThread.Act] = []
         // Read: the page stayed on longest, till the next page of the
         // thread, if that was a while. One line, the page it was about;
