@@ -266,6 +266,25 @@ import Testing
         #expect(MailServerTrouble.from(URLError(.timedOut), step: "read") == .timedOut("read"))
     }
 
+    @Test func searchHitsKeepInputOrderAcrossBatches() {
+        let store = MailStore(file: MailStore.memory)
+        let from = MailPerson(name: "", address: "test@example.org")
+        let date = Date(timeIntervalSince1970: 1_800_000_000.5)
+        var messages = (0...400).map {
+            MailMessage(id: "m\($0)", thread: "t\($0)", from: from, date: date, text: "Body", files: [])
+        }
+        messages.append(MailMessage(id: "reply", thread: "t0", from: from, date: date.addingTimeInterval(1)))
+        #expect(store.put(messages))
+        let ids = messages.dropLast().reversed().map(\.id) + ["missing", "m400", "reply"]
+        let hits = store.searchHits(ids)
+        #expect(hits.map(\.id) == ids.filter { $0 != "missing" })
+        #expect(hits.first?.date == date)
+        var seen = Set<String>()
+        let threads = hits.sorted { $0.date > $1.date }.map(\.thread).filter { seen.insert($0).inserted }
+        #expect(threads == ["t0"] + (1...400).reversed().map { "t\($0)" })
+        #expect(store.searchHits([]).isEmpty)
+    }
+
     @Test func searchWordsAsIMAPSaysThem() throws {
         let words = IMAPSearch(me: "me@example.com")
         func said(_ text: String) -> IMAPSearch.Asked? { MailQuery.parse(text).root.flatMap(words.read) }
