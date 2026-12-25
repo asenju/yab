@@ -149,6 +149,61 @@ struct TabTilesTests {
         try body(browser, home, away.id, tabs)
     }
 
+    @Test(arguments: [false, true])
+    func puttingDownATileKeepsItsRowButLeavesTheGrid(pinned: Bool) {
+        acrossSpaces { browser, _, _, tabs in
+            let first = tabs[0]
+            if pinned { first.pin = "K" } else { first.kept = true }
+            browser.tileTabs(4)
+            browser.focus(tabs[1])
+            first.magnify(to: 1.5)
+            #expect(browser.visibleTiles?.ids.count == 4)
+
+            browser.close(first)
+
+            let remaining = tabs[1...3].map(\.id)
+            #expect(browser.tabs.contains { $0 === first })
+            #expect(first.asleep)
+            #expect(first.zoom == 1)
+            #expect(browser.activeID == tabs[1].id)
+            #expect(browser.visibleTiles?.ids == remaining)
+            #expect(Set(browser.stages.compactMap { $0 }) == Set(remaining))
+        }
+    }
+
+    @Test func puttingDownSeveralTilesClearsTheGroup() {
+        acrossSpaces { browser, _, _, tabs in
+            tabs[0].pin = "K"
+            tabs[1].kept = true
+            browser.tileTabs(4)
+            browser.focus(tabs[2])
+            #expect(browser.visibleTiles?.ids.count == 4)
+
+            browser.close([tabs[0], tabs[1]])
+
+            #expect(tabs[0].asleep && tabs[1].asleep)
+            #expect(browser.tiles == nil)
+            #expect(browser.stages.compactMap { $0 } == [tabs[2].id])
+        }
+    }
+
+    @Test func optionClickingATileFromAPairSelectsItsGroup() {
+        acrossSpaces { browser, _, _, tabs in
+            browser.splitBook.place = CGRect(x: 0, y: 0, width: 1440, height: 900)
+            browser.tileTabs(3)
+            let pair = Pair(first: tabs[3].id, second: tabs[4].id)
+            browser.pairs = [pair]
+            browser.select(tabs[3])
+            #expect(browser.stagePair == pair)
+
+            browser.splitClick(tabs[1])
+
+            #expect(browser.activeID == tabs[1].id)
+            #expect(browser.visibleTiles?.ids == tabs.prefix(3).map(\.id))
+            #expect(browser.pairs == [pair])
+        }
+    }
+
     @Test func tilesComeBackWithTheirSpace() {
         for count in 3...4 {
             acrossSpaces { browser, home, away, tabs in

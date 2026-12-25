@@ -72,24 +72,24 @@ extension Browser {
 
     /// A closed or moved tab never leaves an empty stage. Four can become
     /// three. Below three, show the remaining tabs normally without closing any.
-    private func standing(_ group: TabTiles) -> TabTiles? {
+    private func standing(_ group: TabTiles, excluding closed: Set<Tab.ID> = []) -> TabTiles? {
         let remaining = group.ids.filter { id in
-            tabs.contains { $0.id == id && !$0.gone } && pair(of: id) == nil
+            !closed.contains(id) && tabs.contains { $0.id == id && !$0.gone } && pair(of: id) == nil
         }
         guard remaining != group.ids else { return group }
         return remaining.count >= 3 ? TabTiles(ids: remaining) : nil
     }
 
-    func reconcileTiles(previous: [Tab]) {
+    func reconcileTiles(previous: [Tab], closing: Set<Tab.ID> = []) {
         guard let tiles else { return }
-        let kept = standing(tiles)
+        let kept = standing(tiles, excluding: closing)
         if kept != tiles { setTiles(kept, previous: previous) }
     }
 
     /// The tiles parked with a space (`Parked`), as it comes back. Its tabs
     /// kept their tiled zoom while away; one no longer in a tile lets it go.
     func bringBackTiles(_ parked: TabTiles?) {
-        if let group = parked.flatMap(standing) { setTiles(group, previous: tabs) }
+        if let parked, let group = standing(parked) { setTiles(group, previous: tabs) }
         for tab in tabs where !isTiled(tab.id) { tab.setTiledZoom(false) }
     }
 

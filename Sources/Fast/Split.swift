@@ -869,7 +869,7 @@ extension Browser {
             guard canCarry(tab, beside: current) else { return select(tab) }
             split(tab, with: current)
         case .instead(let partner):
-            guard let both = pair(of: current.id), pair(of: tab.id) == nil, !tab.bench,
+            guard let both = pair(of: current.id), pair(of: tab.id) == nil, !isTiled(tab.id), !tab.bench,
                   !folderBook.theirs(tab), tab.address != nil else { return select(tab) }
             replace(partner, in: both, with: carried(tab))
         }

@@ -4557,6 +4557,8 @@ final class Browser: NSObject, ObservableObject, Relaying {
         // looking at before. Only Unpin takes it out of the row. A kept tab
         // the same: its row stays above the line (Kept.swift).
         if tab.pin != nil || tab.kept {
+            // The row stays, so removing rows won't take this page out of its tile.
+            if tiles != nil { reconcileTiles(previous: tabs, closing: [tab.id]) }
             var leavesActive = activeID == tab.id
             // Put down, it goes back to where it was pinned or kept, as
             // Arc's pinned tabs and Favorites "always revert back to the
@@ -4964,6 +4966,7 @@ final class Browser: NSObject, ObservableObject, Relaying {
         // The row, and the list of the closed, each written once: a write
         // per tab was a redraw of the whole window per tab.
         let batch = given ?? UUID()
+        if tiles != nil { reconcileTiles(previous: tabs, closing: going) }
         var row = tabs
         var gone: [Ghost] = []
         for index in row.indices.reversed() where going.contains(row[index].id) {
