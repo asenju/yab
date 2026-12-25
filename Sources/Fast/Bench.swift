@@ -6703,6 +6703,35 @@ final class Bench {
                 answer(["error": "no display callback; keep the test window visible"])
             }
 
+        case "clips":
+            // Clip pages live outside the tab row, in their own windows.
+            guard Store.testing else { answer(["error": "clips only works on a --test run"]); return }
+            let clips = LiveClip.all.filter { clip in browser.outside.contains { $0 === clip.tab } }
+            let index = request["clip"] as? Int ?? 0
+            let clip = clips.indices.contains(index) ? clips[index] : nil
+            switch request["act"] as? String {
+            case "command":
+                guard Command.liveClip.available(in: browser) else { answer(["error": "not available"]); return }
+                Command.liveClip.run(in: browser)
+            case "click":
+                let tab = request["clip"] != nil ? clip?.tab : browser.active
+                guard let page = tab?.builtPage, let x = request["x"] as? Double, let y = request["y"] as? Double else {
+                    answer(["error": "click needs a page, x and y"]); return
+                }
+                _ = page.agentClick(x: x, y: y, flags: [])
+            case "size":
+                guard let w = request["w"] as? Double, let h = request["h"] as? Double else { answer(["error": "missing size"]); return }
+                clip?.panel.setContentSize(NSSize(width: w, height: h))
+            case "close": clip?.close()
+            default: break
+            }
+            let frames = clips.filter { $0.panel.isVisible }.map { clip in
+                ["window": clip.panel.windowNumber, "frame": NSStringFromRect(clip.panel.frame), "found": clip.found,
+                 "page": NSStringFromRect(clip.tab.builtPage?.frame ?? .zero), "url": clip.tab.address?.absoluteString ?? ""] as [String: Any]
+            }
+            let tabs = browser.tabs.filter { !$0.shy }.map { ["id": $0.id.uuidString, "url": $0.address?.absoluteString ?? ""] }
+            answer(["clipping": browser.clipping, "clips": frames, "tabs": tabs])
+
         case "split":
             // Two tabs side by side, driven the way the menu, ⌘T's command
             // and a click would, and what the window holds of them. A --test

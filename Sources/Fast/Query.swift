@@ -263,6 +263,7 @@ enum Command: String, CaseIterable {
     case moveToSpace, renameSpace, changeSpaceIcon, deleteSpace, moveToFolder, moveOutOfFolder, openFolder
     case closeFolder, renameFolder, customizeFolder, newFolderInside, moveFolder, ungroupFolder, newLiveFolder
     case keepSearchAsFolder, followSiteInFolder, updateLiveFolder, stopLiveFolder, translatePage, fillForm, copyPageMarkdown
+    case liveClip
     case savePageMarkdown, captureFullPage, capturePortrait, keepPeek, splitPeek, closePeek, smallWindow
     case fullScreen, undoBrowserAction, showChat, hideChat, takeOverAgent, handBackAgent, stopAgent
     case muteCall, unmuteCall, joinMeeting, openMeetingThread, inspectElement, errorsAndNetwork, measurePage

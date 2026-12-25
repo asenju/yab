@@ -225,6 +225,8 @@ private struct ViewItems: View {
             .shortcut(.extensions)
         Button("Hide Elements…") { selected.toggleHiding() }
             .shortcut(.hide)
+        Button(Command.liveClip.title) { Command.liveClip.run(in: selected) }
+            .disabled(!selected.menuFront.now.canClip)
         // Yab's buttons in this site's own rows, said with the site's
         // name, so Help's search finds it by "button" (SiteItems).
         SiteButtonsCommand(browser: selected)
@@ -1573,7 +1575,12 @@ struct ContentView: View {
         VStack(spacing: 8) {
             StoreOffer(browser: browser)
             // Capture's bar, for the other mode that picks on the page.
-            if browser.veiling {
+            if browser.clipping {
+                ModeFoot(say: "Click a part of the page to clip it") {
+                    FootKey("Cancel", "esc", .quiet) { browser.toggleHiding() }
+                }
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+            } else if browser.veiling {
                 ModeFoot(say: "Click to hide · Return to customize") {
                     FootKey("Undo", "⌘Z", .secondary) { browser.undoHiding() }
                     FootKey("Done", "esc", .quiet) { browser.toggleHiding() }

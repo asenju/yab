@@ -30,7 +30,7 @@ enum MenuCommands {
         .pasteAndGo, .muteSite, .unmuteSite, .translatePage, .showOriginalPage, .fillForm,
         .copyPageMarkdown, .savePageMarkdown, .captureFullPage, .keepPeek, .splitPeek,
         .showChat, .hideChat, .takeOverAgent, .stopAgent, .muteCall, .unmuteCall, .joinMeeting,
-        .inspectElement, .measurePage, .hideRulers,
+        .inspectElement, .measurePage, .hideRulers, .liveClip,
         .lightTheme, .darkTheme, .systemTheme, .shortcuts, .addExtension, .importExtensions,
         .newChatProject, .openChatProject, .moveChatToProject,
     ]
@@ -300,6 +300,10 @@ enum MenuCommands {
         }
         add(.swapHalves, "Swap Halves", ["swap split panes"], symbol: "arrow.left.arrow.right",
             when: { $0.splitShown }) { if let pair = $0.stagePair { $0.swapHalves(pair) } }
+        add(.liveClip, "New Live Clip", ["live clip", "clip part of page", "float part of page", "pin part of page", "live capture"],
+            symbol: "yab.element", opens: true, when: { $0.canClip }) { browser in
+                DispatchQueue.main.async { browser.startClipping() }
+            }
         add(.developerPanel, "Open Developer Panel…", ["developer panels"], symbol: "hammer", opens: true,
             when: page) { choose(.developerPanel, in: $0) }
         add(.showFullURL, "Show Full URL", ["full url"], symbol: "link",

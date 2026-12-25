@@ -1380,9 +1380,17 @@ final class Browser: NSObject, ObservableObject, Relaying {
     let floater = Floater()
     /// Tabs on a call, and what is kept about them (Calls.swift).
     let calls = Calls()
-    /// True while the pointer is picking things to hide.
+    /// True while the pointer is picking something to hide or clip.
     private(set) var veiling = false {
         willSet { relay.send(\.veiling, newValue) }
+        didSet { if !veiling { clipping = false } }
+    }
+    private(set) var clipping = false
+
+    func startClipping() {
+        guard canClip else { return }
+        clipping = true
+        toggleHiding()
     }
 
     var hereHost: String? { curtain.host(of: active?.address) }
@@ -1402,6 +1410,7 @@ final class Browser: NSObject, ObservableObject, Relaying {
 
     /// ⌘Z, while pointing: the last thing you took off comes back.
     func undoHiding() {
+        guard !clipping else { return }
         if let tab = active, BoostEditor.shared.owns(tab), let last = BoostEditor.shared.look.hidden.last {
             BoostEditor.shared.restoreGroup(last)
             return
@@ -6862,7 +6871,14 @@ final class Browser: NSObject, ObservableObject, Relaying {
         tab.onCapture = { [weak self] tab in self?.captureChanged(tab) }
         tab.onShare = { [weak self] tab, body, frame in self?.shareAsked(tab, body, frame) }
         tab.onPick = { [weak self] tab, selector, label, note, rect in
-            guard let self, let host = curtain.host(of: tab.address) else { return }
+            guard let self else { return }
+            if clipping {
+                guard active === tab else { return }
+                toggleHiding()
+                clip(selector, label: label, in: tab)
+                return
+            }
+            guard let host = curtain.host(of: tab.address) else { return }
             if BoostEditor.shared.picked(tab, selector: selector, label: label, rect: rect) { return }
             curtain.hide(selector, label: label, note: note, on: host)
             let css = curtain.css(on: host)
@@ -7587,6 +7603,8 @@ final class Browser: NSObject, ObservableObject, Relaying {
                 if case .command(.closeTab) = thing.0.kind, closesWindowOnCloseTab { return nil }
                 // Rank the sensitive import separately from Return's choice.
                 if case .command(.importYabPasswords) = thing.0.kind { return nil }
+                // A search for "clip" should not start the picker.
+                if case .command(.liveClip) = thing.0.kind, !calledByName(thing.0, text) { return nil }
                 // One that acts leads only when called by its whole name,
                 // "site controls": a start of it, "clo", is not yet meant.
                 if case .command(let command) = thing.0.kind, !command.opens(in: self),
@@ -9463,6 +9481,7 @@ extension Browser {
     func letGo() {
         fullscreenDeparture.stop()
         stopWatching()
+        LiveClip.closeAll(of: self)
         for tab in tabs + parkedTabs + outside { tab.close() }
     }
 
@@ -10231,6 +10250,11 @@ extension Browser: PageEvents {
         // ⌥-click opens it in Split View beside.
         if action.kind == .linkActivated,
            ["http", "https"].contains(scheme) {
+            if let clip = LiveClip.of(tab(owning: page)), let link = LiveClip.destination(url.absoluteString, from: page.url) {
+                clip.open(link)
+                decisionHandler(.cancel)
+                return
+            }
             let flags = action.modifierFlags.intersection([.command, .shift, .option, .control])
             let middle = Self.middleClick(action.buttonNumber)
             // ⇧-click previews from any tab. A plain click from a pin or a
@@ -10502,7 +10526,9 @@ extension Browser: PageEvents {
             tab.uncover()
             tab.returnToPlace()
             tab.returnTyped()
-            if !tab.shy && !tab.bench { history(for: tab).record(url, title: tab.title, space: visitSpace(tab)) }
+            if !tab.shy && !tab.bench && LiveClip.of(tab) == nil {
+                history(for: tab).record(url, title: tab.title, space: visitSpace(tab))
+            }
             return
         }
         if floating == tab.id, floater.kind == .video, picturing == nil { refloat(tab) }
@@ -10525,7 +10551,8 @@ extension Browser: PageEvents {
         warmDrafts(tab)
         // A PDF: whether it has a form, for Fill & Sign's plate.
         tab.paper.finished(tab)
-        guard !tab.shy, !tab.bench else { return }
+        // A clip loading its page again is not another visit.
+        guard !tab.shy, !tab.bench, LiveClip.of(tab) == nil else { return }
         // With ⌘-click folders on: Haiku started now for the next one's name.
         LinkFolders.warm(tab, in: self)
         // A manager Yab unlocks, its own unlock page in a tab: unlocked there.
