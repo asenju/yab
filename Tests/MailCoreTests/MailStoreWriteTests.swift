@@ -38,6 +38,57 @@ struct MailStoreWriteTests {
         #expect(store.message("four") != nil)
     }
 
+    @Test func onlyUnknownHeadersAreMarkedMissingAcrossBatches() throws {
+        let store = MailStore(file: MailStore.memory)
+        var reply = mail("reply")
+        reply.listUnsubscribe = true
+        reply.replyTo = [reply.from]
+        var list = mail("list")
+        list.listUnsubscribe = true
+        list.unsubscribe = "<https://example.org/leave>"
+        list.unsubscribePost = "List-Unsubscribe=One-Click"
+        try #require(store.put([reply, list, mail("other")]))
+
+        store.noHeaders(["reply"] + (0..<399).map { "gone\($0)" } + ["list", "reply"])
+
+        let first = try #require(store.message("reply"))
+        #expect(first.replyTo == reply.replyTo)
+        #expect(first.unsubscribe == "")
+        #expect(first.unsubscribePost == "")
+        #expect(first.attached == nil)
+        let last = try #require(store.message("list"))
+        #expect(last.replyTo == [])
+        #expect(last.unsubscribe == list.unsubscribe)
+        #expect(last.unsubscribePost == list.unsubscribePost)
+        #expect(store.unknownHeaders(limit: 10) == ["other"])
+    }
+
+    @Test func oneRefusedHeaderDoesNotStopTheOthers() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("mail-headers-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let file = root.appendingPathComponent("me@example.org.sqlite")
+        let store = MailStore(file: file)
+        var bad = mail("bad")
+        bad.listUnsubscribe = true
+        try #require(store.put([mail("one"), bad, mail("three")]))
+        var other: OpaquePointer?
+        try #require(sqlite3_open(file.path, &other) == SQLITE_OK)
+        defer { sqlite3_close(other) }
+        try #require(sqlite3_exec(other, """
+            CREATE TRIGGER refuse BEFORE UPDATE OF unsubscribe ON messages WHEN NEW.id = 'bad'
+            BEGIN SELECT RAISE(ABORT, 'refused'); END;
+            """, nil, nil, nil) == SQLITE_OK)
+
+        store.noHeaders(["one", "bad", "three"])
+
+        #expect(store.unknownHeaders(limit: 10) == ["bad"])
+        let partial = try #require(store.message("bad"))
+        #expect(partial.replyTo == [])
+        #expect(partial.unsubscribe == nil)
+        #expect(partial.unsubscribePost == "")
+    }
+
     @Test func itsOwnAddressReadsWhileTheQueueWrites() async {
         let store = MailStore(file: MailStore.memory)
         await withTaskGroup(of: Void.self) { group in
