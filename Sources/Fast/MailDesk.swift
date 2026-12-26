@@ -1284,7 +1284,7 @@ final class MailDesk: ObservableObject {
             guard let id = MailViews.labelID(view, in: store) else { return ([], 0) }
             found = store.view(label: id, without: away, limit: limit)
         }
-        let snoozed = Set(store.snoozes().map(\.thread))
+        let snoozed = view == "done" ? Set(store.snoozes().map(\.thread)) : []
         let id = MailViews.label(view).flatMap { _ in MailViews.labelID(view, in: store) }
         let kept = found.threads.filter { belongs($0, to: view, snoozed: snoozed.contains($0.id), sensed: nil, now: now, label: id) }
         return (kept, max(kept.count, found.total - (found.threads.count - kept.count)))
@@ -2517,8 +2517,9 @@ final class MailDesk: ObservableObject {
             let placed = sort.place(thread, in: store)
             stands = sort.shows(index, member: placed.member, home: placed.home)
         } else {
-            let snoozed = store.snoozes().contains { $0.thread == thread.id }
-            stands = MailDesk.belongs(thread, to: split, snoozed: snoozed, sensed: store.sensed(thread.id),
+            let inbox = MailSplit(rawValue: split) != nil
+            let snoozed = (inbox || split == "later" || split == "done") && store.snoozes().contains { $0.thread == thread.id }
+            stands = MailDesk.belongs(thread, to: split, snoozed: snoozed, sensed: inbox && !snoozed ? store.sensed(thread.id) : nil,
                                       label: MailViews.label(split).flatMap { _ in MailViews.labelID(split, in: store) })
                 // Taken by a split since (Add to VIP): that split's now.
                 && !(["needs", "other"].contains(split) && !sort.rules.isEmpty && sort.place(thread, in: store).home != nil)
