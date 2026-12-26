@@ -425,8 +425,12 @@ export class Account extends DurableObject<Cloudflare.Env> {
     const items: Item[] = [];
 
     this.ctx.storage.transactionSync(() => {
-      let seq = this.num("seq");
-      let bytes = this.num("bytes");
+      const counters = this.sql.exec<{ seq: string | null; bytes: string | null }>(
+        `SELECT (SELECT value FROM meta WHERE key = 'seq') AS seq,
+                (SELECT value FROM meta WHERE key = 'bytes') AS bytes`,
+      ).one();
+      let seq = Number(counters.seq ?? 0);
+      let bytes = Number(counters.bytes ?? 0);
       const now = Date.now();
       for (const c of changes) {
         const { name, base, blob } = c ?? {};
@@ -464,8 +468,10 @@ export class Account extends DurableObject<Cloudflare.Env> {
         accepted.push({ name, version: version + 1, seq });
         items.push({ name, version: version + 1, seq, blob });
       }
-      this.setMeta("seq", seq);
-      this.setMeta("bytes", bytes);
+      this.sql.exec(
+        "INSERT OR REPLACE INTO meta (key, value) VALUES ('seq', ?), ('bytes', ?)",
+        String(seq), String(bytes),
+      );
     });
 
     for (const code of new Set(rejected.map((r) => r.code))) {

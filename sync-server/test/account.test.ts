@@ -155,6 +155,23 @@ describe("socket", () => {
     expect(third.conflicts).toEqual([{ name: "c", version: 0, blob: null }]);
   });
 
+  it("restores a missing byte count without resetting the sequence on an empty push", async () => {
+    const account = newAccount();
+    const s = await connect(account, await register(account));
+    await s.hello();
+    const stub = env.ACCOUNT.get(env.ACCOUNT.idFromName(account));
+    await runInDurableObject(stub, (_, state) => {
+      state.storage.sql.exec("UPDATE meta SET value = '17' WHERE key = 'seq'");
+      state.storage.sql.exec("DELETE FROM meta WHERE key = 'bytes'");
+    });
+
+    await s.push("empty", []);
+    await runInDurableObject(stub, (_, state) => {
+      expect(state.storage.sql.exec("SELECT key, value FROM meta WHERE key IN ('seq', 'bytes') ORDER BY key").toArray())
+        .toEqual([{ key: "bytes", value: "0" }, { key: "seq", value: "17" }]);
+    });
+  });
+
   it("hello catches up in batches of 500 with more", async () => {
     const account = newAccount();
     const token = await register(account);
