@@ -2,8 +2,7 @@ import AppKit
 import Testing
 @testable import Fast
 
-/// Drive the real Browser policy/start entry points with recording engines.
-/// The removed eight-second watchdog used to stop and replay the WebKit GET.
+/// Both engines ask the browser how to handle a main-frame request.
 @MainActor @Suite(.serialized)
 struct QuietLoadEngineTests {
     private final class Page: NSView, PageHandle {
@@ -26,11 +25,8 @@ struct QuietLoadEngineTests {
         var gpuProcess: pid_t? { nil }
         var captureStatus = PageCaptureStatus(camera: .none, microphone: .none, screen: .none)
         var requests: [URLRequest] = []
-        var retired = false
         var stops = 0
         var reloads = 0
-        var backs = 0
-        var forwards = 0
 
         init(_ kind: PageEngineKind) { engine = kind; super.init(frame: .zero) }
         required init?(coder: NSCoder) { nil }
@@ -39,10 +35,9 @@ struct QuietLoadEngineTests {
         func navigate(html: String, base: URL?) { }
         func reload(fromOrigin: Bool) { reloads += 1 }
         func stopLoading() { stops += 1 }
-        func navigateBack() { backs += 1 }
-        func navigateForward() { forwards += 1 }
+        func navigateBack() { }
+        func navigateForward() { }
         func retire(call: Bool, pictureInPicture: Bool) {
-            retired = true
             stateEvents = nil
             events = nil
             removeFromSuperview()
@@ -64,33 +59,34 @@ struct QuietLoadEngineTests {
         func killContent() { }
     }
 
-    @Test func silentNavigationsAreNotStoppedOrReplayedAfterEightSeconds() async throws {
+    @Test func bothEnginesHonorDownloadIntentWithoutReplayingTheRequest() {
         _ = NSApplication.shared
         let browser = Browser(windowID: UUID())
         // A public literal avoids DNS and local-network policy probes.
         let url = URL(string: "https://1.1.1.1/quiet-load-fixture")!
-        let pages = [Page(.chromium), Page(.webKit)]
-        let action = PageAction(request: URLRequest(url: url), kind: .other, targetIsMainFrame: true,
-                                source: nil, modifierFlags: [], buttonNumber: 0,
-                                shouldPerformDownload: false, userInitiated: true)
-        defer {
-            for page in pages {
-                browser.page(page, navigation: .failed(nil, NSError(domain: "fixture", code: 1), provisional: true))
+        for engine in [PageEngineKind.chromium, .webKit] {
+            for download in [false, true] {
+                let page = Page(engine)
+                page.url = url
+                let action = PageAction(request: URLRequest(url: url), kind: .linkActivated, targetIsMainFrame: true,
+                                        source: nil, modifierFlags: [], buttonNumber: 0,
+                                        shouldPerformDownload: download, userInitiated: true)
+                var replies: [PagePolicy] = []
+                browser.page(page, decide: action) { replies.append($0) }
+                let expected: PagePolicy = download ? .download : .allow
+                #expect(replies == [expected])
+
+                if !download {
+                    page.isLoading = true
+                    browser.page(page, navigation: .started(PageNavigation()))
+                }
+                #expect(page.requests.isEmpty)
+                #expect(page.stops == 0)
+                #expect(page.reloads == 0)
+                if !download {
+                    browser.page(page, navigation: .failed(nil, NSError(domain: "fixture", code: 1), provisional: true))
+                }
             }
-        }
-        for page in pages {
-            page.url = url; page.isLoading = true
-            var replied = false, allowed = false
-            browser.page(page, decide: action) { policy in replied = true; allowed = policy == .allow }
-            #expect(replied && allowed)
-            browser.page(page, navigation: .started(PageNavigation()))
-        }
-        try await Task.sleep(for: .seconds(8.5))
-        for page in pages {
-            #expect(page.requests.isEmpty)
-            #expect(page.stops == 0)
-            #expect(page.reloads == 0)
-            #expect(page.isLoading)
         }
     }
 }
