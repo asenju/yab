@@ -159,7 +159,7 @@ public enum MailFollowups {
         guard !followups.isEmpty else { return change }
         let snoozed = Set(store.snoozes().map(\.thread))
         for followup in followups {
-            let all = store.messages(thread: followup.thread)
+            let all = store.followupMessages(followup.thread)
             guard !all.isEmpty else {
                 // Not here yet (just sent), or gone from Gmail.
                 if now.timeIntervalSince(followup.sent) > 2 * 86_400 { store.unfollow(followup.thread); change.ended.append(followup.thread) }
