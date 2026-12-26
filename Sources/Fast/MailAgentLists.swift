@@ -146,7 +146,7 @@ extension MailAgent {
             guard let engine = engines.first(where: { $0.account == row.account }), let thread = engine.store.thread(row.thread) else { continue }
             let store = engine.store
             let mine = Set(([store.me] + store.aliases).map { $0.lowercased() })
-            let ids = store.messages(thread: row.thread).filter { mine.contains($0.from.address.lowercased()) }.map(\.rfcID)
+            let ids = store.rfcIDs(thread: row.thread, from: mine)
             guard let seen = MailReads.seen(ids, in: store).values.max(by: { ($0.last ?? .distantPast) < ($1.last ?? .distantPast) }) else { continue }
             lines.append((seen.last ?? thread.last, describe(thread, account: row.account, now: now, labels: labelNames(store)) + " · " + MailReads.line(seen, now: now)))
         }

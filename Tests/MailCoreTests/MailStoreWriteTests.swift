@@ -46,4 +46,24 @@ struct MailStoreWriteTests {
         }
         #expect(store.me.hasPrefix("me") && store.me.hasSuffix("@acme.io"))
     }
+
+    @Test func threadMessageIDsIncludeAliasesInDateOrder() {
+        let store = MailStore(file: MailStore.memory)
+        store.set("me", "me@example.org")
+        store.set("aliases", "équipe@example.org")
+        func message(_ id: String, _ sender: String, _ rfcID: String, _ at: Double) -> MailMessage {
+            MailMessage(id: id, thread: "t", from: MailPerson(name: "", address: sender),
+                        date: Date(timeIntervalSince1970: at), rfcID: rfcID)
+        }
+        var other = message("other", store.me, "<other>", 1)
+        other.thread = "elsewhere"
+        #expect(store.put([message("last", store.me, "<same>", 5),
+                           message("first", "ÉQUIPE@example.org", "<alias>", 1),
+                           message("reply", "other@example.org", "<reply>", 2),
+                           message("copy", "Me@example.org", "<same>", 3),
+                           message("blank", store.me, "", 4), other]))
+        let mine = Set(([store.me] + store.aliases).map { $0.lowercased() })
+        #expect(store.rfcIDs(thread: "t", from: mine) == ["<alias>", "<same>", "", "<same>"])
+        #expect(store.rfcIDs(thread: "missing", from: mine).isEmpty)
+    }
 }
