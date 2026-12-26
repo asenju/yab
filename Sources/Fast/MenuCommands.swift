@@ -29,6 +29,7 @@ enum MenuCommands {
         .moveToFolder, .moveOutOfFolder, .renameFolder, .newFolderInside, .ungroupFolder, .newLiveFolder,
         .pasteAndGo, .muteSite, .unmuteSite, .translatePage, .showOriginalPage, .fillForm,
         .copyPageMarkdown, .copyHighlightLink, .savePageMarkdown, .captureFullPage, .keepPeek, .splitPeek,
+        .pageOutline,
         .showChat, .hideChat, .takeOverAgent, .stopAgent, .muteCall, .unmuteCall, .joinMeeting,
         .inspectElement, .measurePage, .hideRulers,
         .lightTheme, .darkTheme, .systemTheme, .shortcuts, .addExtension, .importExtensions,
@@ -265,6 +266,10 @@ enum MenuCommands {
             when: { window($0).map { !$0.styleMask.contains(.fullScreen) } == true }) { window($0)?.toggleFullScreen(nil) }
         add(.undoBrowserAction, "Undo Last Browser Action", ["undo", "undo last action"], symbol: "yab.undo",
             when: { $0.canUndoClose(nativeEditor: false) }) { _ = $0.undoWindow() }
+        add(.pageOutline, "Page Outline…", ["outline", "table of contents", "headings", "jump to heading"],
+            symbol: "list.bullet.indent", opens: true, when: { $0.canOutline }) { browser in
+                DispatchQueue.main.async { browser.showOutline() }
+            }
         add(.showChat, "Show Chat", ["open chat"], symbol: "yab.chat", key: .closeChat, opens: true,
             when: { !$0.chatOpen && AIUse.chats }) { $0.moveChat(open: true) }
         add(.hideChat, "Hide Chat", symbol: "yab.chat.x", key: .closeChat, when: { $0.chatOpen }) { $0.hideChat() }

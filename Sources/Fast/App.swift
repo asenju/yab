@@ -211,6 +211,8 @@ private struct ViewItems: View {
         Button("Reading Mode") { selected.toggleReader() }
             .shortcut(.reader)
         ReaderAppearanceMenu(browser: selected)
+        Button(Command.pageOutline.title) { Command.pageOutline.run(in: selected) }
+            .disabled(!selected.menuFront.now.canOutline)
         TranslatePageMenu(browser: selected, translation: selected.pageTranslation)
         // A page that came as JSON, as text or as a tree (JSONView.swift).
         Button(selected.jsonFront?.json?.shown == .tree ? "Show JSON as Text" : "Show JSON as Tree") { selected.toggleJSON() }

@@ -265,6 +265,7 @@ enum Command: String, CaseIterable {
     case keepSearchAsFolder, followSiteInFolder, updateLiveFolder, stopLiveFolder, translatePage, fillForm, copyPageMarkdown
     case copyHighlightLink
     case savePageMarkdown, captureFullPage, capturePortrait, keepPeek, splitPeek, closePeek, smallWindow
+    case pageOutline
     case fullScreen, undoBrowserAction, showChat, hideChat, takeOverAgent, handBackAgent, stopAgent
     case muteCall, unmuteCall, joinMeeting, openMeetingThread, inspectElement, errorsAndNetwork, measurePage
     case focusOtherHalf, swapHalves, developerPanel, showFullURL, showSiteURL, lightTheme, darkTheme

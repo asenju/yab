@@ -6703,6 +6703,18 @@ final class Bench {
                 answer(["error": "no display callback; keep the test window visible"])
             }
 
+        case "page-outline":
+            // The outline has its own window while the list is open.
+            guard Store.testing else { answer(["error": "page-outline requires a test run"]); return }
+            let menu = NSApp.windows.first { $0 is DropPanel && $0.isVisible && $0.isKeyWindow }
+            if let key = request["keys"] as? String {
+                guard let menu, let (flags, name, typed) = Bench.chord(key) else {
+                    answer(["error": "missing outline window or key"]); return
+                }
+                Bench.send(flags, name, typed, to: menu)
+            }
+            answer(["window": menu?.windowNumber ?? -1])
+
         case "split":
             // Two tabs side by side, driven the way the menu, ⌘T's command
             // and a click would, and what the window holds of them. A --test
