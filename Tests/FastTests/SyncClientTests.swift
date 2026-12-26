@@ -50,12 +50,35 @@ struct SyncClientTests {
         try a.journal.change(key, ["title": "Pay?"])
         a.kick(alerting: key)
         #expect(await until(a) { a.journal.pending().isEmpty })
+        try a.journal.change(key, ["title": "Paid"])
         try a.journal.change(.init(collection: "c.mark", id: "plain"), ["title": "Plain"])
         a.kick()
         #expect(await until(a) { a.journal.pending().isEmpty })
         server.lock.lock(); let alerts = server.alerts, ids = server.alertIDs; server.lock.unlock()
         #expect(alerts == [seal.name(key)])
         #expect(ids == [key.id])
+    }
+
+    @Test func aWithdrawalSurvivesAnEarlierAcknowledgement() async throws {
+        let server = MemoryServer(), seal = Seal.make()
+        let b = try client(server, seal, "b")
+        defer { b.stop() }
+        b.start()
+        #expect(await until(b) { b.state == .live })
+        let key = SyncKit.Record.Key(collection: "c.mark", id: UUID().uuidString.lowercased())
+        // Withdraw while the server still has the first push on hold.
+        server.hold = true
+        try b.journal.change(key, ["title": "Pay?"])
+        b.kick(alerting: key)
+        b.queue.sync {}
+        try b.journal.remove(key)
+        b.kick(alerting: key, withdraw: true)
+        server.hold = false
+        server.release()
+        #expect(await until(b) { b.journal.pending().isEmpty })
+        let (asked, withdrawn) = server.lock.withLock { (server.alertIDs, server.withdrawals) }
+        #expect(asked == [key.id])
+        #expect(withdrawn == [key.id])
     }
 
     @Test func aBatchKeepsEachQuestionsWakeAndWithdrawsWithoutRinging() async throws {
