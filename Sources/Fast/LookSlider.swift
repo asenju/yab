@@ -85,6 +85,7 @@ enum Knock {
 
     static func play() {
         guard due() else { return }
+        guard !Store.unitTests else { return }
         guard let actuators else {
             NSHapticFeedbackManager.defaultPerformer.perform(.levelChange, performanceTime: .now)
             return

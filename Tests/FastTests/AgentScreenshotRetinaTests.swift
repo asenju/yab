@@ -2,6 +2,22 @@ import AppKit
 import Testing
 @testable import Fast
 
+// One deterministic RGB sample per pixel. A fixed alpha keeps the image opaque.
+private func noise(width: Int, height: Int) throws -> CGImage {
+    var pixels = [UInt32](repeating: 0, count: width * height)
+    var seed: UInt64 = 0x9E37_79B9_7F4A_7C15
+    for i in pixels.indices {
+        seed = seed &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
+        pixels[i] = (UInt32(truncatingIfNeeded: seed >> 32) | 0xFF).bigEndian
+    }
+    return try pixels.withUnsafeMutableBytes { buffer in
+        let context = try #require(CGContext(data: buffer.baseAddress, width: width, height: height, bitsPerComponent: 8,
+                                             bytesPerRow: width * 4, space: CGColorSpaceCreateDeviceRGB(),
+                                             bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        return try #require(context.makeImage())
+    }
+}
+
 /// yab-mcp#7: screenshot's retina gives every pixel as PNG; the default
 /// stays a 1024-wide JPEG, the size click's points are in.
 struct AgentScreenshotRetinaTests {
@@ -39,19 +55,10 @@ struct AgentScreenshotRetinaTests {
     /// bytes fit the cap a client takes.
     @Test func retinaCapsTheBytes() throws {
         let (wide, high) = (2560, 1600)
-        var pixels = [UInt8](repeating: 255, count: wide * high * 4)
-        var seed: UInt64 = 0x9E37_79B9_7F4A_7C15
-        for i in pixels.indices where i % 4 != 3 {
-            seed = seed &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
-            pixels[i] = UInt8(truncatingIfNeeded: seed >> 56)
-        }
-        let cg = try pixels.withUnsafeMutableBytes { buffer in
-            let context = try #require(CGContext(data: buffer.baseAddress, width: wide, height: high, bitsPerComponent: 8, bytesPerRow: wide * 4,
-                                                 space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
-            return try #require(context.makeImage())
-        }
+        let cg = try noise(width: wide, height: high)
         let (data, gotWide, gotHigh) = try #require(Bench.encode(cg, width: nil, png: true))
         #expect(data.count <= Bench.retinaBytes, "\(data.count) bytes at \(gotWide)×\(gotHigh)")
+        #expect(max(gotWide, gotHigh) <= Bench.retinaSide)
         #expect(gotWide < wide && gotWide >= 1024)
         #expect(abs(Double(gotWide) / Double(gotHigh) - 1.6) < 0.01)
     }
@@ -60,21 +67,6 @@ struct AgentScreenshotRetinaTests {
 /// No retina PNG past either cap, on any path: still too many bytes at the
 /// least side, or a picture that couldn't be drawn smaller, is no picture.
 struct AgentScreenshotRetinaBoundsTests {
-    private func noise(width: Int, height: Int) throws -> CGImage {
-        var pixels = [UInt8](repeating: 255, count: width * height * 4)
-        var seed: UInt64 = 0x9E37_79B9_7F4A_7C15
-        for i in pixels.indices where i % 4 != 3 {
-            seed = seed &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
-            pixels[i] = UInt8(truncatingIfNeeded: seed >> 56)
-        }
-        return try pixels.withUnsafeMutableBytes { buffer in
-            let context = try #require(CGContext(data: buffer.baseAddress, width: width, height: height, bitsPerComponent: 8,
-                                                 bytesPerRow: width * 4, space: CGColorSpaceCreateDeviceRGB(),
-                                                 bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
-            return try #require(context.makeImage())
-        }
-    }
-
     /// At the least side the bytes still don't fit: no picture, not one
     /// past the cap.
     @Test func overTheBytesAtTheLeastSideIsNoPicture() throws {
@@ -92,7 +84,7 @@ struct AgentScreenshotRetinaBoundsTests {
     }
 
     /// Whatever comes back is within both caps.
-    @Test(arguments: [(5120, 2880), (1600, 4000), (2560, 1600), (900, 600)])
+    @Test(arguments: [(5120, 2880), (1600, 4000), (900, 600)])
     func everyPictureIsWithinBothCaps(size: (Int, Int)) throws {
         let (data, wide, high) = try #require(Bench.retina(try noise(width: size.0, height: size.1)))
         #expect(max(wide, high) <= Bench.retinaSide)

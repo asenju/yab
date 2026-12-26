@@ -176,7 +176,7 @@ import Testing
         log.hear(String(decoding: data, as: UTF8.self))
         log.hear(#"[{"t":"m","ty":"endGroup"},{"t":"m","x":"outside"}]"#)
         for _ in 0..<200 where log.messages.count < 1002 { try await Task.sleep(for: .milliseconds(10)) }
-        #expect(log.messages.count == 1002)
+        try #require(log.messages.count == 1002)
         #expect(log.messages.last?.text == "outside")
         #expect(log.messages.last?.groups.isEmpty == true)
         #expect(log.messages[1].groups == [log.messages[0].id])

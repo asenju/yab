@@ -19,6 +19,14 @@ struct AgentUnreadTests {
         tab.agent = "task"
         tab.settled = "task"
         #expect(!tab.wearsFace)
+        // The test runner can start without NSApp.
+        let notices = AgentNotices.shared
+        let previous = notices.testActive
+        notices.testActive = false
+        defer {
+            tab.handoff = nil
+            notices.testActive = previous
+        }
         // Still asking you, it is the hand, seen or not.
         tab.handoff = "Sign in"
         #expect(tab.wearsFace)
