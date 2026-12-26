@@ -2217,6 +2217,7 @@ final class Tab: ObservableObject, Identifiable, Relaying {
         darkCommitted()
         recorder.committed(builtPage?.url)
         measureAgain()
+        PageHighlights.shared.mark(self)
         unreadable()
         reader = false
         reading = 0
@@ -3254,6 +3255,7 @@ final class Tab: ObservableObject, Identifiable, Relaying {
         hearPage()
         recorder.committed(builtPage?.url)
         measureAgain()
+        PageHighlights.shared.mark(self)
         before = nil
         drawn = false
         answered = true
@@ -5267,6 +5269,7 @@ extension Tab: PageStateEvents {
                 self.address = fresh
                 guard !LinkGap.cut("url.extra") else { return }
                 Boosts.shared.moved(self)
+                PageHighlights.shared.mark(self)
                 if moved {
                     self.tone = nil
                     self.icon = Tab.ownIcon(fresh) ?? Favicons.shared.pageIcon(fresh)

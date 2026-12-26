@@ -249,6 +249,15 @@ final class PageView: QuietWebView, NSTextContent {
         let commands = onSelectionMenu?() ?? []
         if let search = menu.items.first(where: { $0.identifier?.rawValue == "WKMenuItemIdentifierSearchWeb" }) {
             var index = menu.index(of: search) + 1
+            // Not in a private tab, which keeps nothing and has no private
+            // link row either, nor in a field.
+            if onPrivateLink != nil, ["http", "https"].contains(url?.scheme?.lowercased() ?? ""),
+               !menu.items.contains(where: { $0.identifier?.rawValue == "WKMenuItemIdentifierPaste" }) {
+                let highlight = selectionMenuItem(PageHighlights.command)
+                highlight.identifier = NSUserInterfaceItemIdentifier(PageHighlights.menuID)
+                menu.insertItem(highlight, at: index)
+                index += 1
+            }
             menu.insertItem(.separator(), at: index)
             index += 1
             for command in commands {
@@ -507,6 +516,7 @@ final class PageView: QuietWebView, NSTextContent {
         "YabCopyImageAddress": "yab.copyframe.link",
         "YabCopyEmailAddress": "yab.copyframe.at",
         "YabHideElement": "yab.eye.slash",
+        "YabHighlight": "highlighter",
         "YabTranslatePage": "yab.translate",
         "YabApplePasswords": "key",
     ]

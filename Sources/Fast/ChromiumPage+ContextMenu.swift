@@ -205,6 +205,9 @@ struct ChromiumMenuRow: Equatable {
                 rows.append(ChromiumMenuRow(title: "Go to “\(Address.pretty(url))”", id: "YabGoToSelectedURL", action: .goTo(url)))
             }
             rows.append(ChromiumMenuRow(title: "Search with \(searchName)", id: "WKMenuItemIdentifierSearchWeb", action: .search(words)))
+            if website, askable, !c.editable {
+                rows.append(ChromiumMenuRow(title: PageHighlights.command.name, id: PageHighlights.menuID, action: .selectionCommand(PageHighlights.command.id)))
+            }
             section(rows)
             section(commands.map { ChromiumMenuRow(title: SelectionCommand.menuTitle($0.name), id: nil, action: .selectionCommand($0.id)) }
                 + [ChromiumMenuRow(title: "More Commands\u{2026}", id: "YabMoreCommands", action: .selectionCommand(nil))])

@@ -6894,6 +6894,7 @@ final class Browser: NSObject, ObservableObject, Relaying {
         tab.onSearchName = { [weak self] _ in self?.searchEngine.name ?? Engine.name }
         tab.onSelectionCommand = { [weak self] tab, command in
             guard let self else { return }
+            if command == PageHighlights.command.id { self.highlight(in: tab, selected: true); return }
             self.selectionCommands.open(on: tab, command: command)
         }
         tab.onSelectionMenu = { [weak self] _ in
@@ -7587,6 +7588,8 @@ final class Browser: NSObject, ObservableObject, Relaying {
                 if case .command(.closeTab) = thing.0.kind, closesWindowOnCloseTab { return nil }
                 // Rank the sensitive import separately from Return's choice.
                 if case .command(.importYabPasswords) = thing.0.kind { return nil }
+                // A partial match should still search the web.
+                if case .command(.highlights) = thing.0.kind, !calledByName(thing.0, text) { return nil }
                 // One that acts leads only when called by its whole name,
                 // "site controls": a start of it, "clo", is not yet meant.
                 if case .command(let command) = thing.0.kind, !command.opens(in: self),

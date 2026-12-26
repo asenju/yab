@@ -6703,6 +6703,25 @@ final class Bench {
                 answer(["error": "no display callback; keep the test window visible"])
             }
 
+        case "highlights":
+            // Drive the separate Highlights window in an isolated test run.
+            guard Store.testing else { answer(["error": "highlights requires a test run"]); return }
+            switch request["act"] as? String {
+            case "highlight": Command.highlightSelection.run(in: browser)
+            case "show": Command.highlights.run(in: browser)
+            case "close": HighlightsWindow.window?.close()
+            case "key":
+                guard let window = HighlightsWindow.window, window.isVisible,
+                      let keys = request["keys"] as? String, let (flags, name, typed) = Bench.chord(keys) else {
+                    answer(["error": "missing window or key"]); return
+                }
+                Bench.send(flags, name, typed, to: window)
+            default: break
+            }
+            let list = HighlightsWindow.window
+            answer(["visible": list?.isVisible == true, "window": list?.windowNumber ?? -1,
+                    "count": PageHighlights.shared.all.count])
+
         case "split":
             // Two tabs side by side, driven the way the menu, ⌘T's command
             // and a click would, and what the window holds of them. A --test

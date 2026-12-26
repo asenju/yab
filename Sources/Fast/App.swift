@@ -225,6 +225,9 @@ private struct ViewItems: View {
             .shortcut(.extensions)
         Button("Hide Elements…") { selected.toggleHiding() }
             .shortcut(.hide)
+        Button(Command.highlightSelection.title) { Command.highlightSelection.run(in: selected) }
+            .disabled(!selected.menuFront.now.canHighlight)
+        Button(Command.highlights.title) { Command.highlights.run(in: selected) }
         // Yab's buttons in this site's own rows, said with the site's
         // name, so Help's search finds it by "button" (SiteItems).
         SiteButtonsCommand(browser: selected)
