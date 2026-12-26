@@ -15,13 +15,22 @@ struct ExtensionExternalTests {
     static let matches = ["https://external.test/*"]
 
     @MainActor
-    final class Answers: NSObject, WKWebExtensionControllerDelegate {
+    final class Answers: NSObject, WKWebExtensionControllerDelegate, WKScriptMessageHandlerWithReply {
+        // A refresh of the installed extensions can clear the shared table
+        // between the page's first message and its callback.
+        let hub = ExtensionExternal()
+
+        func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage,
+                                   replyHandler: @escaping @MainActor @Sendable (Any?, String?) -> Void) {
+            hub.take(message, reply: { replyHandler($0, nil) })
+        }
+
         func webExtensionController(_ controller: WKWebExtensionController, sendMessage message: Any, toApplicationWithIdentifier applicationIdentifier: String?, for extensionContext: WKWebExtensionContext) async throws -> Any? {
             ["value": NSNull()]
         }
         func webExtensionController(_ controller: WKWebExtensionController, connectUsing port: WKWebExtension.MessagePort, for extensionContext: WKWebExtensionContext) async throws {
             if port.applicationIdentifier == ExtensionExternal.portName {
-                ExtensionExternal.shared.attach(port, extension: extensionContext.uniqueIdentifier)
+                hub.attach(port, extension: extensionContext.uniqueIdentifier)
             }
         }
     }
@@ -84,23 +93,20 @@ struct ExtensionExternalTests {
         try controller.load(context)
         defer { try? controller.unload(context) }
 
-        let hub = ExtensionExternal.shared
+        let hub = answers.hub
         hub.context = { $0 == Self.id ? context : nil }
         hub.wake = { _, then in then() }
         hub.place = { _ in (0, "https://external.test/page") }
         hub.set([Self.id: Self.matches])
-        defer { hub.set([:]) }
         // The worker's first start, the shim opening its port: seconds on a
         // Mac busy with a build, past the 10 s a page waits in Yab.
-        let patience = hub.patience
         hub.patience = .seconds(120)
-        defer { hub.patience = patience }
 
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .nonPersistent()
         config.applicationNameForUserAgent = Web.userAgentName
         hub.scripts.forEach(config.userContentController.addUserScript)
-        config.userContentController.addScriptMessageHandler(ExternalRelay.shared, contentWorld: Web.world, name: ExternalRelay.name)
+        config.userContentController.addScriptMessageHandler(answers, contentWorld: Web.world, name: ExternalRelay.name)
 
         let web = try await page("https://external.test/page", config: config)
         // Callback and promise forms; the worker answers with who sent it.
