@@ -124,6 +124,45 @@ struct MailSplitTests {
 
     // MARK: - Needs you
 
+    @Test func aShortWindowKeepsRemindersWithoutTruncatingOtherLists() {
+        let store = MailStore(file: MailStore.memory)
+        store.set("me", Self.me.address)
+        let now = Self.now
+        store.put([
+            mail("m1", "edge", from: "a@localhost", hours: 24, labels: ["INBOX"]),
+            mail("m2", "older", from: "b@localhost", hours: 48, labels: ["INBOX"]),
+            mail("m3", "due", from: Self.me.address, hours: 72, labels: ["SENT", "INBOX"], to: "c@localhost"),
+        ])
+        store.follow(MailFollowup(thread: "due", message: "m3", until: now, sent: now.addingTimeInterval(-72 * 3600)))
+        #expect(store.fire("due", at: now))
+        let day = MailSplit.Policy(asks: true, days: 1)
+        let week = MailSplit.Policy(asks: true, days: 7)
+        let first = MailSplit.threads(.needs, in: store, now: now, limit: 1, policy: day)
+        #expect(first.map(\.0.id) == ["due"])
+        #expect(MailSplit.threads(.needs, in: store, now: now, policy: day).map(\.0.id) == ["edge", "due"])
+        #expect(MailSplit.threads(.needs, in: store, now: now, policy: week).map(\.0.id) == ["edge", "older", "due"])
+        #expect(MailSplit.threads(.older, in: store, now: now, policy: day).map(\.0.id) == ["older"])
+    }
+
+    @Test func anInvitationMustMatchTheOtherConditionsToo() {
+        let store = store()
+        let sort = MailSplitSort(rules: [
+            .init(id: "watch", mode: .also, from: ["fold.studio"]),
+            .init(id: "both", mode: .only, from: ["fold.studio"], kinds: ["meeting"]),
+            .init(id: "other", mode: .only, from: ["fold.studio"]),
+        ])
+        let facts = store.facts(now: Self.now)
+        var answers = sort.answers(store, among: nil, now: Self.now)
+        answers.each[1].invited = ["team", "anna"]
+        let placed = sort.place(facts, me: store.me, answers: answers, now: Self.now)
+        #expect(placed.member == ["anna": 7])
+        #expect(placed.home == ["anna": 1])
+        answers.each[1].invited = ["team"]
+        let changed = sort.place(facts, me: store.me, answers: answers, now: Self.now)
+        #expect(changed.member == ["anna": 5])
+        #expect(changed.home == ["anna": 2])
+    }
+
     @Test func aSplitTakesItsThreadsFromNeedsYou() {
         let store = store()
         let vip = split("vip", "from:anna@fold.studio")

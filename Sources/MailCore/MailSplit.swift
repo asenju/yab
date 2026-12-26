@@ -139,7 +139,14 @@ public enum MailSplit: String, CaseIterable {
     /// the first `limit`, as a list shows them.
     public static func threads(_ split: MailSplit, in store: MailStore, now: Date = MailClock.now, limit: Int = page,
                         policy: Policy = .current) -> [(MailThread, MailSensed?)] {
-        let ids = Array(store.facts(now: now).lazy.filter { !$0.snoozed && of($0, now: now, policy: policy) == split }.prefix(limit).map(\.id))
+        let facts = store.facts(for: split, now: now, policy: policy)
+        // Classify each candidate once. A lazy collection can walk the
+        // filter again to find the bounds and size of its prefix.
+        var ids: [String] = []
+        for fact in facts {
+            if ids.count >= limit { break }
+            if !fact.snoozed, of(fact, now: now, policy: policy) == split { ids.append(fact.id) }
+        }
         let sensed = store.sensed(ids)
         return store.threads(ids: ids).map { ($0, sensed[$0.id]) }
     }

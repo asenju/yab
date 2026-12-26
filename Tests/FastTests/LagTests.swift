@@ -53,10 +53,22 @@ struct LagTests {
     /// stores, nothing like the timer churn Watchdog's comment warns of.
     @Test func aStepStaysCheap() {
         let steps = 1_000_000
-        let start = mach_absolute_time()
-        for index in 0..<steps { Watchdog.step(going: index & 1 == 1) }
-        let ns = Double(mach_absolute_time() - start) * Watchdog.ticks * 1e9 / Double(steps)
-        print("watchdog step: \(String(format: "%.1f", ns)) ns")
+        // Measure the work of the main thread, excluding time it wasn't scheduled.
+        let wall = DispatchTime.now().uptimeNanoseconds
+        let start = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
+        // One wake and one sleep per pass. Avoid charging the watchdog
+        // for a million iterator advances and parity checks in Debug.
+        var remaining = steps
+        while remaining > 0 {
+            Watchdog.step(going: false)
+            Watchdog.step(going: true)
+            remaining -= 2
+        }
+        let elapsed = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - start
+        let ns = Double(elapsed) / Double(steps)
+        let total = Double(DispatchTime.now().uptimeNanoseconds - wall) / Double(steps)
+        print("watchdog step: \(String(format: "%.1f", ns)) ns CPU, \(total) ns elapsed")
+        #expect(elapsed > 0)
         #expect(ns < 250)
     }
 

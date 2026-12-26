@@ -21,6 +21,7 @@ extension Diary {
         var visits = 0
         var milliseconds = 0.0
         var longest = 0.0
+        var longestCPU = 0.0
         var onMain = 0
     }
 
@@ -115,6 +116,7 @@ extension Diary {
         if Thread.isMainThread { threadStats.onMain += 1 }
         guard db != nil else { return }
         let began = DispatchTime.now().uptimeNanoseconds
+        let cpu = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
         let calendar = Calendar.current
         let from = calendar.startOfDay(for: at)
         guard let to = calendar.date(byAdding: .day, value: 1, to: from) else { return }
@@ -194,6 +196,8 @@ extension Diary {
         threadStats.visits += visits.count
         threadStats.milliseconds += spent
         threadStats.longest = max(threadStats.longest, spent)
+        let work = Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - cpu) / 1_000_000
+        threadStats.longestCPU = max(threadStats.longestCPU, work)
     }
 
     // MARK: - naming

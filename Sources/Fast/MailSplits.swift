@@ -476,17 +476,30 @@ struct MailSplitSort: Sendable, Equatable {
     /// by who wrote in them (`people`), what they are (`kind`) and what the
     /// store answered.
     func place(_ facts: [MailSplit.Facts], me: String, answers: Answers, now: Date) -> Placed {
-        guard !rules.isEmpty, rules.contains(where: { !$0.empty }) else { return Placed() }
+        guard !facts.isEmpty else { return Placed() }
         // Who the splits gather by sender, an address or a domain, to their
         // bits; and each thread's senders as a whole, once worked out, to
         // the bits they make (most of an inbox is a few senders' mail).
         var who: [Substring: UInt64] = [:]
         let mine = MailSplits.domain(of: me)
-        for (n, rule) in rules.enumerated() {
+        // Rules that only check a sender are already answered by the
+        // sender bits. Check the other conditions only where they apply.
+        var people: UInt64 = 0, guarded: UInt64 = 0, takes: UInt64 = 0, active: UInt64 = 0
+        var check: [Int] = []
+        for (n, rule) in rules.enumerated() where !rule.empty {
             let bit: UInt64 = 1 << UInt64(n)
+            active |= bit
+            if rule.people { people |= bit }
+            if rule.guarded { guarded |= bit }
+            if rule.mode != .also { takes |= bit }
+            if !rule.kinds.isEmpty || rule.answered {
+                check.append(n)
+            }
             for value in rule.from { who[Substring(value), default: 0] |= bit }
             if rule.team, let mine { who[Substring(mine), default: 0] |= bit }
         }
+        guard active != 0 else { return Placed() }
+        let ownDomain = guarded == 0 ? nil : mine.map { "@" + $0 + "|" }
         var bySenders: [String: UInt64] = [:]
         // Each rule's answers at hand, an empty set of invitations as none.
         let recipients = answers.each.map(\.recipients), asked = answers.each.map(\.asked)
@@ -515,24 +528,26 @@ struct MailSplitSort: Sendable, Equatable {
                     bySenders[fact.people] = senders
                 }
             }
-            var member: UInt64 = 0
-            var home: Int?
-            let yours = fact.replied || fact.starred || mine.map { fact.people.contains("@" + $0 + "|") } == true
-            for (n, rule) in rules.enumerated() where !rule.empty {
+            var member = senders | (active & ~people)
+            for n in check {
                 let bit: UInt64 = 1 << UInt64(n)
-                if rule.guarded, yours { continue }
-                if rule.people, senders & bit == 0, recipients[n]?.contains(fact.id) != true { continue }
-                if !rule.kinds.isEmpty, !(fact.kind.map { rule.kinds.contains($0.rawValue) } ?? false),
-                   invited[n]?.contains(fact.id) != true { continue }
-                if let asked = asked[n], !asked.contains(fact.id) { continue }
-                member |= bit
-                if home == nil, rule.mode != .also { home = n }
+                if people & bit != 0, recipients[n]?.contains(fact.id) == true { member |= bit }
+                guard member & bit != 0 else { continue }
+                let kinds = rules[n].kinds
+                if !kinds.isEmpty, !(fact.kind.map { kinds.contains($0.rawValue) } ?? false),
+                   invited[n]?.contains(fact.id) != true { member &= ~bit }
+                if let asked = asked[n], !asked.contains(fact.id) { member &= ~bit }
+            }
+            if member & guarded != 0, fact.replied || fact.starred || ownDomain.map({ fact.people.contains($0) }) == true {
+                member &= ~guarded
             }
             if member != 0 {
                 placed.member[fact.id] = member
                 placed.members[index] = member
             }
-            if let home {
+            let homes = member & takes
+            if homes != 0 {
+                let home = homes.trailingZeroBitCount
                 placed.home[fact.id] = home
                 placed.homes[index] = Int8(home)
             }

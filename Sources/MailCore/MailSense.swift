@@ -407,6 +407,12 @@ public enum MailSense {
     /// the snippet's end ("On Thu, Oct 1, 2026 at 2:"), in English and the
     /// other languages Gmail writes it in.
     static func unquoted(_ snippet: String) -> String {
+        // Every header below contains a colon, except a truncated "On ..."
+        // or "--Original Message". Most inbox rows have none of these.
+        let bytes = snippet.utf8
+        guard bytes.contains(UInt8(ascii: ":")) || bytes.contains(UInt8(ascii: "O")) || bytes.contains(UInt8(ascii: "-")) else {
+            return snippet
+        }
         let whole = snippet as NSString
         let all = NSRange(location: 0, length: whole.length)
         guard let start = quoteHeads.compactMap({ $0.firstMatch(in: snippet, range: all)?.range.location }).min() else { return snippet }

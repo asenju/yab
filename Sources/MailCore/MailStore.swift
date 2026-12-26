@@ -651,7 +651,7 @@ public final class MailStore: @unchecked Sendable {
     /// not once for each of the list, the column and the pin that ask.
     /// Another process's change moves SQLite's own `data_version`.
     private var generation = 0
-    private var factsKept: (generation: Int, outside: Int64, minute: Int, facts: [MailSplit.Facts])?
+    private var factsKept: (generation: Int, outside: Int64, minute: Int, since: Double?, facts: [MailSplit.Facts])?
 
     public init(file: URL, migrations: [(Int, String)] = MailStore.migrations, reset: Int = MailStore.reset) {
         self.file = file
@@ -1399,6 +1399,7 @@ public final class MailStore: @unchecked Sendable {
 
     private func summary(_ id: String, _ all: [Head], done: String?, muted: Bool) -> MailThread? {
         guard let last = all.last else { return nil }
+        let me = self.me
         let labels = all.reduce(into: Set<String>()) { $0.formUnion($1.labels) }
         var people: [MailPerson] = []
         for message in all.reversed() where message.from.address != me && !people.contains(where: { $0.address == message.from.address }) {
@@ -1409,7 +1410,7 @@ public final class MailStore: @unchecked Sendable {
         // Its line, the start of the last mail's own words: not the mail it
         // quotes, nor "On … wrote:" over that (MailSense.unquoted).
         return MailThread(id: id, subject: all.first?.subject ?? "", snippet: MailSense.unquoted(last.snippet), last: last.date, labels: labels,
-                          unread: all.contains { $0.labels.contains("UNREAD") }, people: people, count: all.count,
+                          unread: labels.contains("UNREAD"), people: people, count: all.count,
                           lastIsMine: mine,
                           bulk: all.contains { $0.bulk && $0.from.address != me },
                           // Only yours can be waited on: no look for the rest.
@@ -1443,11 +1444,16 @@ public final class MailStore: @unchecked Sendable {
         guard let statement = prepare(sql, args) else { return [] }
         defer { sqlite3_finalize(statement) }
         let text = { (column: Int32) in sqlite3_column_text(statement, column).map { String(cString: $0) } ?? "" }
+        // Many messages on a page share the same set of labels. Reuse
+        // the decoded set within this read, never across store changes.
+        var decoded: [String: Set<String>] = [:]
         var out: [Head] = []
         while sqlite3_step(statement) == SQLITE_ROW {
+            let raw = text(8)
+            if decoded[raw] == nil { decoded[raw] = MailStore.labels(raw) }
             out.append(Head(id: text(0), thread: text(1), from: MailPerson(name: text(2), address: text(3)), to: text(4), subject: text(5),
                             snippet: text(6), date: Date(timeIntervalSince1970: sqlite3_column_double(statement, 7)),
-                            labels: MailStore.labels(text(8)), bulk: sqlite3_column_int64(statement, 9) != 0,
+                            labels: decoded[raw] ?? [], bulk: sqlite3_column_int64(statement, 9) != 0,
                             attached: sqlite3_column_int64(statement, 10) == 1))
         }
         return out
@@ -1593,20 +1599,44 @@ public final class MailStore: @unchecked Sendable {
         }
     }
 
+    /// A page of Needs you or Other can only include recent inbox threads
+    /// and fired reminders. Leave the final choice and order to MailSplit.
+    func facts(for split: MailSplit, now: Date, policy: MailSplit.Policy) -> [MailSplit.Facts] {
+        guard split == .needs || split == .other, let window = policy.window else { return facts(now: now) }
+        return queue.sync {
+            // Round down so the cached candidates cover the entire minute.
+            let since = floor(now.timeIntervalSince1970 / 60) * 60 - window
+            return readFacts(now: now, since: tallied ? since : nil)
+        }
+    }
+
     /// `facts`, inside the store's queue.
-    private func readFacts(now: Date) -> [MailSplit.Facts] {
+    private func readFacts(now: Date, since: Double? = nil) -> [MailSplit.Facts] {
         // Waiting's window moves by the minute: the same minute and no
         // change here or by another process, the same facts.
         let minute = Int(now.timeIntervalSince1970 / 60)
         let outside = int("PRAGMA data_version", []) ?? 0
-        if let kept = factsKept, kept.generation == generation, kept.outside == outside, kept.minute == minute { return kept.facts }
-        factsMade += 1
+        if let kept = factsKept, kept.generation == generation, kept.outside == outside, kept.minute == minute,
+           kept.since == nil || kept.since == since { return kept.facts }
+        // Only a full reading gets a stamp for MailSplitCache.
+        if since == nil { factsMade += 1 }
         // Without `threads` (its migration not in yet): the same, from the messages.
         let source = tallied ? "threads" : """
         (SELECT thread AS id, max(at) AS last, id AS last_id, from_addr AS last_from, count(*) AS count,
           \(MailStore.tallies("?", named: true)) FROM messages GROUP BY thread)
         """
-        let window: [Any] = [me, now.timeIntervalSince1970 - MailSplit.waitsTo, now.timeIntervalSince1970 - MailSplit.waitsFrom]
+        let selection: String
+        let window: [Any]
+        if let since {
+            // Use threads_last before joining the other tables. A reminder
+            // can bring even an old thread to the top of the inbox.
+            let reminders = followed ? " OR t.id IN (SELECT thread FROM followups WHERE fired IS NOT NULL)" : ""
+            selection = "t.inbox = 1 AND (t.last >= ?\(reminders))"
+            window = [since]
+        } else {
+            selection = "t.inbox = 1 OR (t.last_from = ? AND t.gone = 0 AND t.last > ? AND t.last < ?)"
+            window = [me, now.timeIntervalSince1970 - MailSplit.waitsTo, now.timeIntervalSince1970 - MailSplit.waitsFrom]
+        }
         let sql = """
         SELECT t.id, t.last, t.inbox, t.bulk, t.category, t.gone, (? != '' AND t.last_from = ?), d.message = t.last_id, s.kind,
           z.thread IS NOT NULL, \(muting ? "u.thread IS NOT NULL" : "0"), t.unread, t.starred, t.sent, \(followed ? "f.fired IS NOT NULL" : "0"),
@@ -1614,7 +1644,7 @@ public final class MailStore: @unchecked Sendable {
         FROM \(source) t LEFT JOIN sense s ON s.thread = t.id LEFT JOIN done_waiting d ON d.thread = t.id
           LEFT JOIN snoozes z ON z.thread = t.id \(muting ? "LEFT JOIN muted u ON u.thread = t.id" : "")
           \(followed ? "LEFT JOIN followups f ON f.thread = t.id" : "")
-        WHERE t.inbox = 1 OR (t.last_from = ? AND t.gone = 0 AND t.last > ? AND t.last < ?)
+        WHERE \(selection)
         ORDER BY \(followed ? "max(t.last, coalesce(f.fired, 0))" : "t.last") DESC
         """
         let args: [Any] = [me, me] + (tallied ? [] : [me]) + window
@@ -1634,7 +1664,7 @@ public final class MailStore: @unchecked Sendable {
             }
             sqlite3_finalize(statement)
         }
-        factsKept = (generation, outside, minute, facts)
+        factsKept = (generation, outside, minute, since, facts)
         return facts
     }
 
@@ -2731,8 +2761,21 @@ public final class MailStore: @unchecked Sendable {
             sqlite3_finalize(statement)
         }
         // Newest first: a thread's place is its rank by its newest mail.
-        places.sort()
-        let ids = places.prefix(limit).map { map.order[Int($0)] }
+        let ids: [String]
+        if places.count > seen.count / 8 {
+            // A common prefix can match most of the mailbox. Walk the
+            // ranks we marked until the page is full instead of sorting
+            // thousands of hits. Keep sorting for sparse matches.
+            var page: [String] = []
+            for index in seen.indices where seen[index] {
+                if page.count == limit { break }
+                page.append(map.order[index])
+            }
+            ids = page
+        } else {
+            places.sort()
+            ids = places.prefix(limit).map { map.order[Int($0)] }
+        }
         var out = Found(threads: summaries(ids), total: places.count)
         out.among = Set(among.filter { id in map.places[id].map { seen[Int($0)] } ?? false })
         return out

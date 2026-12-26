@@ -386,6 +386,8 @@ struct MailSenseTests {
     // MARK: - a mail's own words
 
     @Test func previewsLeaveOutWhatAMailQuotes() {
+        #expect(MailSense.unquoted("All set. On Thu, Oct 1, 2026") == "All set.")
+        #expect(MailSense.unquoted("All set. --Original Message") == "All set.")
         // Gmail's snippet of a reply: its header said in full, cut short by the snippet's end, and as Yab writes it.
         let loft = "The loft, please. I'll book it today."
         #expect(MailSense.unquoted(loft + " On Thu, Oct 1, 2026 at 2:00\u{202F}PM Anna Lindqvist <anna@fold.studio> wrote: > Which one?") == loft)
