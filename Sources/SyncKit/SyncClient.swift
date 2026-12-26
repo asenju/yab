@@ -312,7 +312,7 @@ public final class SyncClient: @unchecked Sendable {
                 guard let name = item["name"] as? String, let flight = inFlight.removeValue(forKey: name),
                       let version = (item["version"] as? NSNumber)?.int64Value else { continue }
                 sent.append((flight.record, version))
-                if journal.record(flight.record.key) == flight.record { alerting.removeValue(forKey: name) }
+                if alerting[name] != nil, journal.record(flight.record.key) == flight.record { alerting.removeValue(forKey: name) }
                 if let seq = (item["seq"] as? NSNumber)?.int64Value { top = max(top, seq) }
             }
             try? journal.sent(sent)
