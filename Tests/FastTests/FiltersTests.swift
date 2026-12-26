@@ -45,7 +45,11 @@ final class FiltersTests: XCTestCase {
     private let host = "^[a-z-]+://([^/]*\\\\.)?"
     /// What a rule that names no kind of load is said of: all a page
     /// loads, pop-ups included, the page itself not.
-    private let loads = #","resource-type":["fetch","font","image","media","other","ping","popup","script","style-sheet","svg-document","websocket"]"#
+    private let loadTypes = ["fetch", "font", "image", "media", "other", "ping", "popup", "script", "style-sheet", "svg-document", "websocket"]
+    private var loads: String {
+        let types = loadTypes.map { "\"\($0)\"" }.joined(separator: ",")
+        return #","resource-type":[\#(types)]"#
+    }
 
     /// A line that names no kind of load: two rules, one for what a page
     /// loads and one for pages in frames, the page itself left alone. The
@@ -278,14 +282,24 @@ final class FiltersTests: XCTestCase {
         XCTAssertEqual(Filters.convert(["# a comment in a hosts file"]).count, 0)
     }
 
+    // A separate $popup rule can survive $badfilter for the same host.
+    // Only a block covering every load type is a whole-site block.
+    private func wholeSiteBlocks(_ rules: Filters.Rules) -> Set<String> {
+        Set(rules.blocks.lazy.filter {
+            $0.action == .block && $0.types == self.loadTypes && $0.context == nil && $0.party == nil
+                && $0.ifDomain.isEmpty && $0.unlessDomain.isEmpty
+        }.map(\.filter))
+    }
+
     func testBadfilterCancelsHostsRuleAcrossLists() {
-        for lists in [
-            ["127.0.0.1 t.co\n127.0.0.1 ads.example.com", "||t.co^$badfilter"],
-            ["||t.co^$badfilter", "127.0.0.1 t.co\n127.0.0.1 ads.example.com"],
-        ] {
+        let hosts = "127.0.0.1 t.co\n127.0.0.1 ads.example.com"
+        let override = "||t.co^$badfilter\n||t.co^$popup"
+        for lists in [[hosts, override], [override, hosts]] {
             let rules = Filters.convert(lists)
-            XCTAssertEqual(rules.blocks.count, 2)
-            XCTAssertEqual(Set(rules.blocks.map(\.filter)), [Filters.onSite("ads.example.com")])
+            XCTAssertEqual(wholeSiteBlocks(rules), [Filters.onSite("ads.example.com")])
+            let retained = rules.blocks.filter { $0.filter == Filters.onSite("t.co") }
+            XCTAssertEqual(retained, [Filters.Rule(action: .block, filter: Filters.onSite("t.co"), types: ["popup"])])
+            XCTAssertEqual(rules.blocks.count, 3)
         }
     }
 
@@ -532,10 +546,7 @@ final class FiltersTests: XCTestCase {
                 return Filters.plainDomain(line.dropFirst(2).dropLast("^$badfilter".count))
             }
         })
-        let blockedHosts = Set(rules.blocks.filter {
-            $0.action == .block && $0.types.contains("popup") && $0.context == nil && $0.party == nil
-                && $0.ifDomain.isEmpty && $0.unlessDomain.isEmpty
-        }.map(\.filter))
+        let blockedHosts = wholeSiteBlocks(rules)
         for host in badfilteredHosts {
             XCTAssertFalse(blockedHosts.contains(Filters.onSite(host)), "\(host) was blocked despite $badfilter")
         }

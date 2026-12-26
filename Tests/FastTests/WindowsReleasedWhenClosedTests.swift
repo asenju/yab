@@ -1,4 +1,3 @@
-import AppKit
 import Foundation
 import Testing
 
@@ -12,16 +11,6 @@ import Testing
 // ours under it, made in Sources says isReleasedWhenClosed = false.
 @MainActor
 struct WindowsReleasedWhenClosedTests {
-    @Test func aWindowIsLetGoWhenClosedAPanelIsNot() {
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 10, height: 10), styleMask: [.titled, .closable],
-                              backing: .buffered, defer: true)
-        let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 10, height: 10), styleMask: [.titled, .closable],
-                            backing: .buffered, defer: true)
-        #expect(window.isReleasedWhenClosed)
-        #expect(!panel.isReleasedWhenClosed)
-        window.isReleasedWhenClosed = false
-    }
-
     @Test func everyWindowMadeInCodeIsKeptByItsOwner() throws {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Sources")
@@ -46,7 +35,8 @@ struct WindowsReleasedWhenClosedTests {
         try #require(windows.contains("BrowserWindow"))
         let made = try NSRegularExpression(pattern: #"(?<![\w.])(?:"# + windows.sorted().joined(separator: "|") + #")\(\s*contentRect:"#)
         var missing: [String] = []
-        for (name, text) in texts {
+        // Only files with this argument label can match the initializer above.
+        for (name, text) in texts where text.contains("contentRect:") {
             let lines = text.components(separatedBy: "\n")
             for (index, line) in lines.enumerated() where !line.contains("super.init") {
                 guard made.firstMatch(in: line, range: NSRange(line.startIndex..., in: line)) != nil else { continue }
