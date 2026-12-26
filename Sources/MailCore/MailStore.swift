@@ -1190,6 +1190,18 @@ public final class MailStore: @unchecked Sendable {
         queue.sync { messages(where: "m.thread = ? ORDER BY m.at", [id]) }
     }
 
+    /// Message-IDs from these lowercased addresses, oldest first. Opened
+    /// needs no bodies, files or invitations to look up read statuses.
+    public func rfcIDs(thread id: String, from senders: Set<String>) -> [String] {
+        queue.sync {
+            let rows = query("SELECT from_addr, rfc_id FROM messages WHERE thread = ? AND id IS NOT NULL ORDER BY at", [id])
+            return rows.compactMap { row in
+                guard senders.contains((row.string("from_addr") ?? "").lowercased()) else { return nil }
+                return row.string("rfc_id") ?? ""
+            }
+        }
+    }
+
     /// Messages that have no body here yet, of the newest threads with a
     /// label, for the sync to fetch ahead.
     func unfetched(label: String, threads limit: Int) -> [String] {
