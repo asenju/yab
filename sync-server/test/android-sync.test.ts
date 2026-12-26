@@ -1,5 +1,5 @@
 import { env, runInDurableObject } from "cloudflare:test";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { devicePlatform } from "../src/census";
 import type { Account } from "../src/account";
 import { blob, call, Client, newAccount, register, upgrade } from "./helpers";
@@ -63,6 +63,54 @@ describe("Android compatibility admission", () => {
     expect(newcomer.status).toBe(409);
     // Refused re-registration does not revoke the good token.
     expect((await call(`/v1/accounts/${account}/devices`, { token: mac })).status).toBe(200);
+  });
+
+  it("skips Android lookups for capable sockets and their broadcasts", async () => {
+    const account = newAccount();
+    const mac = await token(await capable(account, "mac"));
+    const android = await token(await capable(account, "android", "android"));
+    const stub = env.ACCOUNT.get(env.ACCOUNT.idFromName(account));
+    const lookup = await runInDurableObject(stub, (instance) => vi.spyOn(instance as any, "hasAndroid"));
+    const reader = new Client((await socket(account, mac)).webSocket!);
+    const writer = new Client((await socket(account, android)).webSocket!);
+    await reader.hello();
+    await writer.hello();
+    writer.send({ t: "presence", blob: blob("here") });
+    expect(await reader.next()).toEqual({ t: "presence", device: "android", blob: blob("here") });
+    expect((await writer.push("one", [{ name: "a", base: 0, blob: blob("sealed") }])).t).toBe("pushed");
+    expect(await reader.next()).toMatchObject({ t: "changes", items: [{ name: "a" }] });
+    expect(lookup).not.toHaveBeenCalled();
+    expect((await upgrade(account, mac)).status).toBe(409);
+    expect(lookup).toHaveBeenCalledOnce();
+    lookup.mockRestore();
+    reader.ws.close();
+    writer.ws.close();
+  });
+
+  it.each([
+    ["old attachment", 4004],
+    ["downgraded registration", 4004],
+    ["revoked registration", 4003],
+  ] as const)("closes a ready peer before broadcasting (%s)", async (state, code) => {
+    const account = newAccount();
+    const mac = await token(await capable(account, "mac"));
+    const android = await token(await capable(account, "android", "android"));
+    const reader = new Client((await socket(account, mac)).webSocket!);
+    const writer = new Client((await socket(account, android)).webSocket!);
+    await reader.hello();
+    await writer.hello();
+    const stub = env.ACCOUNT.get(env.ACCOUNT.idFromName(account));
+    await runInDurableObject(stub, (_, ctx) => {
+      if (state === "old attachment") ctx.getWebSockets("mac")[0].serializeAttachment({ device: "mac", ready: true });
+      else if (state === "downgraded registration") ctx.storage.sql.exec("UPDATE devices SET android_sync = 0 WHERE id = 'mac'");
+      else ctx.storage.sql.exec("UPDATE devices SET revoked = 1 WHERE id = 'mac'");
+    });
+    const delivered = vi.fn();
+    reader.ws.addEventListener("message", delivered);
+    writer.send({ t: "presence", blob: blob("here") });
+    expect((await reader.closed).code).toBe(code);
+    expect(delivered).not.toHaveBeenCalled();
+    writer.ws.close();
   });
 
   it("an offline legacy peer blocks admission even with no open socket", async () => {

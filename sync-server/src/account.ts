@@ -304,7 +304,7 @@ export class Account extends DurableObject<Cloudflare.Env> {
     const row = this.sql.exec<{ android_sync: number }>("SELECT android_sync FROM devices WHERE id = ?", device).toArray()[0];
     const announced = request.headers.get("X-Yab-Android-Sync") === "1" ? 1 : 0;
     const androidSync = Math.min(announced, row?.android_sync ?? 0);
-    if (this.hasAndroid() && androidSync < 1) return fail(409, "android-sync-upgrade-required");
+    if (androidSync < 1 && this.hasAndroid()) return fail(409, "android-sync-upgrade-required");
     const [client, server] = Object.values(new WebSocketPair());
     // The tag lets revoke find a device's sockets after hibernation.
     this.ctx.acceptWebSocket(server, [device]);
@@ -329,7 +329,7 @@ export class Account extends DurableObject<Cloudflare.Env> {
         if (!Number.isSafeInteger(msg.cursor) || msg.cursor < 0 || msg.v !== 1) {
           return sendError(ws, "bad", "hello needs an integer cursor and v 1");
         }
-        if (!this.touch(ws, at.device)) return;
+        if (!this.touch(ws, at)) return;
         this.catchUp(ws, msg.cursor);
         // Where the others last said they were, right after the catch-up:
         // a phone that just connected knows the Mac's tab and whether it
@@ -341,7 +341,7 @@ export class Account extends DurableObject<Cloudflare.Env> {
         if (!isString(msg.id, 200) || !Array.isArray(msg.changes) || msg.changes.length > MAX_CHANGES) {
           return sendError(ws, "bad", "push needs an id and at most 500 changes");
         }
-        if (!this.touch(ws, at.device)) return;
+        if (!this.touch(ws, at)) return;
         // "alert": the name of the change in it that asks a person (an
         // agent's question), for an alert push instead of a silent one.
         return this.push(ws, msg.id, msg.changes, isString(msg.alert, MAX_NAME) ? msg.alert : undefined,
@@ -349,7 +349,7 @@ export class Account extends DurableObject<Cloudflare.Env> {
       case "presence":
         // A Mac says where it is about once a minute: that is also what
         // keeps its lastSeen fresh while nothing else changes.
-        if (!this.touch(ws, at.device)) return;
+        if (!this.touch(ws, at)) return;
         if (!isString(msg.blob, MAX_PRESENCE)) return sendError(ws, "bad", "presence needs a blob");
         // Kept, the last one per device (sealed: the server can't read it).
         this.sql.exec(
@@ -367,7 +367,8 @@ export class Account extends DurableObject<Cloudflare.Env> {
   }
 
   // Updates last_seen at most once a minute; closes the socket if its device is gone.
-  private touch(ws: WebSocket, device: string): boolean {
+  private touch(ws: WebSocket, at: Attachment): boolean {
+    const { device } = at;
     const row = this.sql
       .exec<{ last_seen: number; revoked: number; android_sync: number }>("SELECT last_seen, revoked, android_sync FROM devices WHERE id = ?", device)
       .toArray()[0];
@@ -375,7 +376,7 @@ export class Account extends DurableObject<Cloudflare.Env> {
       close(ws, 4003, "revoked");
       return false;
     }
-    if (this.hasAndroid() && (row.android_sync < 1 || ((ws.deserializeAttachment() as Attachment | null)?.androidSync ?? 0) < 1)) {
+    if ((row.android_sync < 1 || (at.androidSync ?? 0) < 1) && this.hasAndroid()) {
       close(ws, 4004, "android-sync-upgrade-required");
       return false;
     }
@@ -585,8 +586,9 @@ export class Account extends DurableObject<Cloudflare.Env> {
   private broadcast(from: WebSocket, message: unknown) {
     const text = JSON.stringify(message);
     for (const ws of this.ctx.getWebSockets()) {
-      if (ws === from || !(ws.deserializeAttachment() as Attachment | null)?.ready) continue;
-      if (!this.touch(ws, (ws.deserializeAttachment() as Attachment).device)) continue;
+      if (ws === from) continue;
+      const at = ws.deserializeAttachment() as Attachment | null;
+      if (!at?.ready || !this.touch(ws, at)) continue;
       try {
         ws.send(text);
       } catch {
