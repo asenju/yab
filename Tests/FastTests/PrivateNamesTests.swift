@@ -128,10 +128,10 @@ struct PrivateNamesTests {
                            // reported redirect to the canonical origin (ChromiumDRMResources).
                            "_frame", "_handle", "_didPerformRedirection:newRequest:"]
 
-    /// WebKit replaced the CALayer PDF HUD with NSButtons in macOS 27.
-    /// The bench must still be able to show it through one real interface.
-    static let alternatives: [(type: String, names: [String])] = [
-        ("WKPDFHUDView", ["_setVisible:", "show"]),
+    /// On macOS 27.3 WebKit supplies default and alternate PDF HUD views.
+    /// The bench must be able to show each implementation this Mac supplies.
+    static let alternatives: [(types: [String], names: [String])] = [
+        (["WKPDFHUDView", "WKDefaultPDFHUDView", "WKAlternatePDFHUDView"], ["_setVisible:", "show"]),
     ]
 
     /// Class methods.
@@ -187,10 +187,13 @@ struct PrivateNamesTests {
                 #expect(answers, "\(type) no longer answers \(name)")
             }
         }
-        for (type, names) in Self.alternatives {
-            let cls = try #require(NSClassFromString(type), "\(type) is gone")
-            #expect(names.contains { class_respondsToSelector(cls, NSSelectorFromString($0)) },
-                    "\(type) no longer supports any visibility interface: \(names)")
+        for (types, names) in Self.alternatives {
+            let available: [AnyClass] = types.compactMap { NSClassFromString($0) }
+            try #require(!available.isEmpty, "None of these views remain: \(types)")
+            for cls: AnyClass in available {
+                #expect(names.contains { class_respondsToSelector(cls, NSSelectorFromString($0)) },
+                        "\(NSStringFromClass(cls)) no longer supports any visibility interface: \(names)")
+            }
         }
         for (type, names) in Self.classes {
             let cls: AnyClass = try #require(NSClassFromString(type), "\(type) is gone")
