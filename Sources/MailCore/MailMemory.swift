@@ -41,7 +41,23 @@ public struct MailMemoryHit: Equatable {
     public var score: Double
 }
 
-/// How far along a memory is.
+/// How much mail a search can reach, without counting the pieces and vectors.
+public struct MailMemoryCoverage: Equatable, Sendable {
+    public let mails: Int
+    public let about: Int
+    public let waiting: Int
+    public let listed: Bool
+    public var built: Bool { listed && waiting == 0 }
+
+    public static let empty = MailMemoryCoverage(mails: 0, about: 0, waiting: 0, listed: false)
+
+    public static func + (a: Self, b: Self) -> Self {
+        Self(mails: a.mails + b.mails, about: a.about == 0 || b.about == 0 ? 0 : a.about + b.about,
+             waiting: a.waiting + b.waiting, listed: a.listed && b.listed)
+    }
+}
+
+/// How far along a memory is, including the counts of its indexes.
 public struct MailMemoryProgress: Equatable {
     /// Mails in it, and about how many the last five years hold: 0 until
     /// Gmail's list has said.
@@ -58,12 +74,14 @@ public struct MailMemoryProgress: Equatable {
     public var listed = false
     public var bytes: Int64 = 0
 
-    public var built: Bool { listed && waiting == 0 }
+    var coverage: MailMemoryCoverage { MailMemoryCoverage(mails: mails, about: about, waiting: waiting, listed: listed) }
+    public var built: Bool { coverage.built }
 
     public static func + (a: MailMemoryProgress, b: MailMemoryProgress) -> MailMemoryProgress {
-        MailMemoryProgress(mails: a.mails + b.mails, about: a.about == 0 || b.about == 0 ? 0 : a.about + b.about, chunks: a.chunks + b.chunks,
-                           vectors: a.vectors + b.vectors, lemmatized: a.lemmatized + b.lemmatized, words: a.words + b.words,
-                           waiting: a.waiting + b.waiting, listed: a.listed && b.listed, bytes: a.bytes + b.bytes)
+        let total = a.coverage + b.coverage
+        return MailMemoryProgress(mails: total.mails, about: total.about, chunks: a.chunks + b.chunks, vectors: a.vectors + b.vectors,
+                                  lemmatized: a.lemmatized + b.lemmatized, words: a.words + b.words,
+                                  waiting: total.waiting, listed: total.listed, bytes: a.bytes + b.bytes)
     }
 
     public init(mails: Int = 0, about: Int = 0, chunks: Int = 0, vectors: Int = 0, lemmatized: Int = 0, words: Int = 0,
@@ -639,25 +657,37 @@ public final class MailMemory: @unchecked Sendable {
         }
     }
 
-    public func progress() -> MailMemoryProgress {
-        var out = queue.sync { () -> MailMemoryProgress in
-            var progress = MailMemoryProgress()
-            guard db != nil else { return progress }
-            progress.mails = Int(int("SELECT count(*) FROM mails", []) ?? 0)
-            progress.chunks = Int(int("SELECT count(*) FROM chunks", []) ?? 0)
-            progress.vectors = Int(int("SELECT count(*) FROM vectors", []) ?? 0)
-            progress.lemmatized = Int(int("SELECT count(*) FROM lemmatized", []) ?? 0)
-            progress.words = Int(int("SELECT count(*) FROM vocabulary WHERE v IS NOT NULL", []) ?? 0)
-            progress.waiting = Int(int("SELECT count(*) FROM waiting", []) ?? 0)
-            progress.listed = meta("listed") == "done"
-            let estimate = Int(meta("estimate") ?? "") ?? 0
-            progress.about = progress.listed ? progress.mails + progress.waiting
-                : estimate > 0 ? max(estimate, progress.mails + progress.waiting) : 0
-            return progress
-        }
-        out.bytes = ["", "-wal"].reduce(Int64(0)) { sum, suffix in
+    public func coverage() -> MailMemoryCoverage { queue.sync { readCoverage() ?? .empty } }
+
+    /// On the queue, so the full counts can be taken in the same turn.
+    private func readCoverage() -> MailMemoryCoverage? {
+        guard db != nil else { return nil }
+        let mails = Int(int("SELECT count(*) FROM mails", []) ?? 0)
+        let waiting = Int(int("SELECT count(*) FROM waiting", []) ?? 0)
+        let listed = meta("listed") == "done"
+        let estimate = Int(meta("estimate") ?? "") ?? 0
+        let about = listed ? mails + waiting : estimate > 0 ? max(estimate, mails + waiting) : 0
+        return MailMemoryCoverage(mails: mails, about: about, waiting: waiting, listed: listed)
+    }
+
+    /// The memory and its journal, for Settings and the bench.
+    public var bytes: Int64 {
+        ["", "-wal"].reduce(Int64(0)) { sum, suffix in
             sum + ((try? FileManager.default.attributesOfItem(atPath: file.path + suffix)[.size] as? Int64) ?? 0)
         }
+    }
+
+    public func progress() -> MailMemoryProgress {
+        var out = queue.sync { () -> MailMemoryProgress in
+            guard let coverage = readCoverage() else { return MailMemoryProgress() }
+            return MailMemoryProgress(mails: coverage.mails, about: coverage.about,
+                                      chunks: Int(int("SELECT count(*) FROM chunks", []) ?? 0),
+                                      vectors: Int(int("SELECT count(*) FROM vectors", []) ?? 0),
+                                      lemmatized: Int(int("SELECT count(*) FROM lemmatized", []) ?? 0),
+                                      words: Int(int("SELECT count(*) FROM vocabulary WHERE v IS NOT NULL", []) ?? 0),
+                                      waiting: coverage.waiting, listed: coverage.listed)
+        }
+        out.bytes = bytes
         return out
     }
 
