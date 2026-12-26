@@ -902,7 +902,7 @@ final class MailCenter: ObservableObject {
         var seen = Set<String>()
         let unique = (store.threads(label: "INBOX", limit: 150) + store.threads(label: "SENT", limit: 60))
             .filter { seen.insert($0.id).inserted }
-        let sensedByID = store.sensed(unique.map(\.id))
+        let sensedByID = store.sensedForNotices(unique.map(\.id))
         for thread in unique {
             let sensed = sensedByID[thread.id]
             // Archive is quiet: older than the window, it asks for no row.
