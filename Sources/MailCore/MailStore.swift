@@ -2981,6 +2981,31 @@ public final class MailStore: @unchecked Sendable {
 
     // MARK: - bodies kept
 
+    /// What was here before opening a thread, without loading its bodies,
+    /// files or invitations. Empty text and headers are known, NULL isn't.
+    func openStatus(thread id: String) -> (ids: [String], needsFetch: Bool) {
+        queue.sync {
+            var ids: [String] = []
+            var missing = false
+            var known = Set<String>(), needed = Set<String>()
+            for row in query("""
+            SELECT m.id, m.attached, b.parts,
+              typeof(b.text) = 'text' AND typeof(m.reply_to) = 'text' AND typeof(m.unsubscribe) = 'text' AS complete
+            FROM messages m LEFT JOIN bodies b ON b.id = m.id
+            WHERE m.thread = ? ORDER BY m.at
+            """, [id]) {
+                guard let message = row.string("id") else { continue }
+                ids.append(message)
+                if row.bool("complete") != true { missing = true }
+                // Match messages(where:) by Swift ID, even for equivalent Unicode spellings.
+                // Parts read means known files, including an empty list.
+                if row.int64("parts") == 1 { known.insert(message) }
+                else if row.bool("attached") != false { needed.insert(message) }
+            }
+            return (ids, ids.isEmpty || missing || !needed.isSubset(of: known))
+        }
+    }
+
     /// A thread opened, by you or an agent: its bodies stay here (`prune`).
     public func opened(_ thread: String, at: Date = Date()) {
         guard tallied else { return }
