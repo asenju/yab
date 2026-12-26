@@ -160,6 +160,20 @@ public struct MailThread: Equatable {
     /// a search's row says Gmail.
     public var backfilled = false
 
+    /// What a thread says in one line, without the state that puts it on a list.
+    public struct Line: Equatable {
+        public let id, subject, snippet: String
+        public let last: Date
+        public let labels: Set<String>
+        public let people: [MailPerson]
+        public let lastIsMine: Bool
+        public let due: Date?
+    }
+
+    public var line: Line {
+        Line(id: id, subject: subject, snippet: snippet, last: last, labels: labels, people: people, lastIsMine: lastIsMine, due: due)
+    }
+
     /// The line a list shows, from what was worked out about it.
     public func with(_ sensed: MailSensed) -> MailThread {
         var out = self
@@ -1303,6 +1317,11 @@ public final class MailStore: @unchecked Sendable {
 
     public func thread(_ id: String) -> MailThread? { queue.sync { summaries([id]).first } }
 
+    /// For a list already chosen, read only what describes the thread.
+    public func threadLine(_ id: String) -> MailThread.Line? {
+        queue.sync { summaries([id], lineOnly: true).first?.line }
+    }
+
     /// Threads by their ids, as a list shows them, newest first; one no
     /// longer here is left out.
     public func threads(ids: [String]) -> [MailThread] { queue.sync { summaries(ids).sorted { $0.last > $1.last } } }
@@ -1368,7 +1387,7 @@ public final class MailStore: @unchecked Sendable {
 
     /// Threads as a list shows them, from their messages, a few hundred
     /// asked at once.
-    private func summaries(_ ids: [String]) -> [MailThread] {
+    private func summaries(_ ids: [String], lineOnly: Bool = false) -> [MailThread] {
         guard !ids.isEmpty else { return [] }
         readAgain()
         var by: [String: [Head]] = [:]
@@ -1380,6 +1399,7 @@ public final class MailStore: @unchecked Sendable {
             for head in heads("m.thread IN (\(marks)) ORDER BY m.at", chunk) {
                 by[head.thread, default: []].append(head)
             }
+            if lineOnly { continue }
             for row in query("SELECT thread, message FROM done_waiting WHERE thread IN (\(marks))", chunk) {
                 if let thread = row[0] as? String, let message = row[1] as? String { done[thread] = message }
             }
@@ -1392,6 +1412,8 @@ public final class MailStore: @unchecked Sendable {
             by[id].flatMap { summary(id, $0, done: done[id], muted: muted.contains(id)) }.map { thread in
                 var thread = thread
                 thread.backfilled = found.contains(id)
+                // An answer ends a reminder.
+                if !lineOnly && thread.lastIsMine && following.contains(id) { thread.followup = followupRow(id) }
                 return thread
             }
         }
@@ -1414,8 +1436,6 @@ public final class MailStore: @unchecked Sendable {
                           bulk: all.contains { $0.bulk && $0.from.address != me },
                           // Only yours can be waited on: no look for the rest.
                           doneWaiting: mine && done == last.id, muted: muted,
-                          // Nor reminded of: an answer ends a reminder.
-                          followup: mine && following.contains(id) ? followupRow(id) : nil,
                           attached: all.contains { $0.attached })
     }
 
