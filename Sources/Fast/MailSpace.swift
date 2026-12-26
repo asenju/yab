@@ -599,7 +599,7 @@ final class MailList: ObservableObject {
         var out: [Dated] = []
         for engine in engines {
             let store = engine.store
-            for (thread, sensed) in MailSplit.threads(.needs, in: store, now: now, limit: 300) {
+            for (thread, sensed) in MailSplit.threads(.needs, in: store, now: now, limit: 300, ifAnyDueBefore: horizon) {
                 guard let sensed, let due = sensed.due, due < horizon else { continue }
                 let who = thread.people.first.map { $0.said.components(separatedBy: " ").first ?? $0.said } ?? ""
                 // The model's few words when it read it; the rules' are the

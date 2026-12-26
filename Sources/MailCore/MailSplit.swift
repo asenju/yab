@@ -136,11 +136,13 @@ public enum MailSplit: String, CaseIterable {
     }
 
     /// A split's threads in one store, newest first, snoozed ones left out:
-    /// the first `limit`, as a list shows them.
+    /// the first `limit`, as a list shows them. With a horizon, skip the
+    /// whole page if none of those threads is due before it.
     public static func threads(_ split: MailSplit, in store: MailStore, now: Date = MailClock.now, limit: Int = page,
-                        policy: Policy = .current) -> [(MailThread, MailSensed?)] {
+                        policy: Policy = .current, ifAnyDueBefore horizon: Date? = nil) -> [(MailThread, MailSensed?)] {
         let ids = Array(store.facts(now: now).lazy.filter { !$0.snoozed && of($0, now: now, policy: policy) == split }.prefix(limit).map(\.id))
         let sensed = store.sensed(ids)
+        if let horizon, !sensed.values.contains(where: { $0.due.map { $0 < horizon } == true }) { return [] }
         return store.threads(ids: ids).map { ($0, sensed[$0.id]) }
     }
 
