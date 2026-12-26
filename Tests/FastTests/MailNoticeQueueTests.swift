@@ -180,4 +180,18 @@ struct MailNoticeQueueTests {
         #expect(store.off === store)
         #expect(notices(store) == expected)
     }
+
+    @Test func inboxNoticesComeFirstEvenWhenSentOverlaps() {
+        let store = MailStore(file: MailStore.memory)
+        seed(store)
+        // Newer than "waiting", but only in Sent, with no sense row.
+        let pat = MailPerson(name: "Pat", address: "pat@example.org")
+        store.put([MailMessage(id: "sent-out", thread: "sent", from: Self.me, to: [pat],
+                               date: Self.now.addingTimeInterval(-4 * 86_400), labels: ["SENT"])])
+
+        let rows = MailCenter.noticed(in: store, account: Self.me.address, now: Self.now)
+        #expect(rows.map(\.thread) == ["reply", "due", "waiting", "sent"])
+        #expect(rows.map(\.why) == [.waitingOnYou, .due, .noAnswer, .noAnswer])
+        #expect(rows.map(\.gist) == ["Asks for the files", "Review due soon", "Waiting for the files", ""])
+    }
 }
