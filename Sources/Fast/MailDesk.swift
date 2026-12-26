@@ -1513,7 +1513,7 @@ final class MailDesk: ObservableObject {
             out.append(row(thread, account: engine.account, when: snooze.why, snoozed: true, at: snooze.until ?? .distantFuture))
         }
         for op in store.allOps() where op.kind == .send && op.notBefore.timeIntervalSince(now) > 30 {
-            guard let draft = store.draft(op.thread) else { continue }
+            guard let draft = store.draftPreview(op.thread) else { continue }
             out.append(Row(account: engine.account, thread: "send:\(op.seq)",
                            who: draft.to.map { $0.said.components(separatedBy: " ").first ?? $0.said }.joined(separator: ", "),
                            whoFull: draft.to.first?.said ?? "", subject: draft.subject.isEmpty ? "(no subject)" : draft.subject,

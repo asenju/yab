@@ -3096,6 +3096,21 @@ public final class MailStore: @unchecked Sendable {
         }
     }
 
+    /// Kept shows only the subject of a scheduled send. An empty subject
+    /// still has a row, while a draft that has gone does not.
+    public func draftSubject(_ id: String) -> String? {
+        queue.sync { string("SELECT subject FROM drafts WHERE id = ?", [id]) }
+    }
+
+    /// Later also shows who the mail goes to and a line of its plain text.
+    public func draftPreview(_ id: String) -> (to: [MailPerson], subject: String, body: String)? {
+        queue.sync {
+            query("SELECT recipients, subject, body FROM drafts WHERE id = ?", [id]).first.map { row in
+                (MailPerson.list(row[0] as? String ?? ""), row[1] as? String ?? "", row[2] as? String ?? "")
+            }
+        }
+    }
+
     public func draft(_ id: String) -> MailDraft? {
         queue.sync {
             guard var draft = query("SELECT id, thread, recipients, cc, subject, body, in_reply_to, refs, message_id FROM drafts WHERE id = ?", [id])

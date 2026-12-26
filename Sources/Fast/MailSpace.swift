@@ -753,9 +753,9 @@ final class MailList: ObservableObject {
                                 said: "Draft"))
             }
             for op in ops where op.kind == .send && op.notBefore.timeIntervalSince(now) > 30 {
-                guard let draft = store.draft(op.thread) else { continue }
+                guard let subject = store.draftSubject(op.thread) else { continue }
                 out.append(Kept(kind: .scheduled, account: engine.account, seq: op.seq,
-                                title: draft.subject.isEmpty ? "New mail" : draft.subject, said: MailLater.said(op.notBefore, now: now)))
+                                title: subject.isEmpty ? "New mail" : subject, said: MailLater.said(op.notBefore, now: now)))
             }
         }
         return out
