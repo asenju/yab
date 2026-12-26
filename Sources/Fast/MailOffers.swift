@@ -167,15 +167,17 @@ enum MailOffers {
 
         // Senders this month: hide what you never open, unsubscribe from a
         // list you don't.
+        let offerUnsubscribe = !declined.contains("never:unsubscribe")
         for sender in store.senders(since: now.addingTimeInterval(-month))
         where !blocked.contains(sender.address) && !covered(sender.address, by: splits) {
             let name = named(sender.name, sender.address)
             if sender.opened == 0, sender.outUnopened >= hideAfter * fewer(.hide), sender.outUnopened == sender.threads {
                 out.append(MailOffer(kind: .hide, account: account, key: sender.address, name: name, count: sender.outUnopened))
-            } else if sender.list, sender.opened == 0, sender.threads >= 4 * fewer(.unsubscribe), sender.outUnopened < sender.threads,
-                      store.unsubscribed(from: sender.address) == nil {
-                let days = Int(now.timeIntervalSince(sender.first) / 86_400)
-                guard days >= unsubscribeDays * fewer(.unsubscribe) - 7, now.timeIntervalSince(sender.last) < 7 * 86_400 else { continue }
+            } else if offerUnsubscribe, sender.list, sender.opened == 0, sender.threads >= 4 * fewer(.unsubscribe),
+                      sender.outUnopened < sender.threads {
+                let age = now.timeIntervalSince(sender.first) / 86_400
+                guard age >= Double(unsubscribeDays * fewer(.unsubscribe) - 7), now.timeIntervalSince(sender.last) < 7 * 86_400,
+                      store.unsubscribed(from: sender.address) == nil, let days = Int(exactly: age.rounded(.down)) else { continue }
                 var offer = MailOffer(kind: .unsubscribe, account: account, key: sender.address, name: name, count: sender.threads)
                 offer.thread = sender.thread
                 offer.detail = days
