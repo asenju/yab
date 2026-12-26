@@ -439,8 +439,8 @@ extension Diary {
             guard self.db != nil else { done?(); return }
             self.exec("BEGIN")
             for visit in visits {
-                let id = self.write(visit.url, title: visit.title, at: visit.at, count: 1)
-                self.run("UPDATE visits SET space = ?, quiet = ? WHERE id = ?", [visit.space, visit.quiet ? 1 : 0, id])
+                guard self.write(visit.url, title: visit.title, at: visit.at, count: 1,
+                                 space: visit.space, quiet: visit.quiet) != nil else { continue }
                 let key = Diary.key(visit.url)
                 if !visit.text.isEmpty, self.int("SELECT 1 FROM words WHERE key = ? AND kind = 1", [key]) == nil {
                     for body in Diary.passages(of: visit.text) {
