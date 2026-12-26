@@ -24,10 +24,9 @@ struct TopBarDragTests {
 
     @Test func gapsUseTheSameHandleAsEmptyTitleBar() {
         let root = NSView(frame: NSRect(x: 0, y: 0, width: 500, height: 100))
-        let gap = DragStrip.Strip(frame: NSRect(x: 200, y: 6, width: Metrics.tabGap, height: 28))
+        let gap: WindowHandle = DragStrip.Strip(frame: NSRect(x: 200, y: 6, width: Metrics.tabGap, height: 28))
         root.addSubview(gap)
         #expect(gap.hitTest(NSPoint(x: 200 + Metrics.tabGap / 2, y: 20)) === gap)
-        #expect(gap is WindowHandle)
         #expect(gap.hitTest(NSPoint(x: 199, y: 20)) == nil)
     }
 
