@@ -2158,6 +2158,11 @@ public final class MailStore: @unchecked Sendable {
 
     // MARK: - reminders if nobody answers
 
+    /// A reminder check needs the thread in order, without bodies, files or invitations.
+    func followupMessages(_ thread: String) -> [MailMessage] {
+        queue.sync { messages(where: "m.thread = ? ORDER BY m.at", [thread], bodies: false) }
+    }
+
     /// A thread's reminder set or moved (MailFollowups), one a thread.
     public func follow(_ followup: MailFollowup) {
         queue.sync {
