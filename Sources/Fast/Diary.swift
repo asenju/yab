@@ -270,18 +270,29 @@ final class Diary: @unchecked Sendable {
                 self.lasts[tab]?.at = now
                 return
             }
-            let id = self.write(url, title: title, at: now, count: 1)
-            self.run("UPDATE visits SET space = ?, quiet = ? WHERE id = ?", [space?.uuidString ?? "", quiet ? 1 : 0, id])
+            guard let id = self.write(url, title: title, at: now, count: 1, space: space?.uuidString ?? "", quiet: quiet) else {
+                self.lasts[tab] = nil
+                return
+            }
             self.lasts[tab] = Last(visit: id, key: key, at: now)
             self.threadSoon()
         }
     }
 
     @discardableResult
-    func write(_ url: URL, title: String, at: Date, count: Int) -> Int64 {
+    func write(_ url: URL, title: String, at: Date, count: Int, space: String? = nil, quiet: Bool = false) -> Int64? {
+        guard let connection else { return nil }
         let key = Diary.key(url)
         let title = Diary.clean(title)
-        run("INSERT INTO visits(key, at) VALUES(?, ?)", [key, at.timeIntervalSince1970])
+        // Imported history has no space (NULL). A tab outside a space has "".
+        if !connection.run("INSERT INTO visits(key, at, space, quiet) VALUES(?, ?, ?, ?)",
+                           [key, at.timeIntervalSince1970, space as Any, quiet]) {
+            // An older diary may still be missing the day thread columns.
+            let columns = Set(query("PRAGMA table_info(visits)", []).compactMap { $0.string("name") })
+            guard columns.isSuperset(of: ["id", "key", "at"]), !columns.isSuperset(of: ["space", "quiet"]),
+                  connection.run("INSERT INTO visits(key, at) VALUES(?, ?)", [key, at.timeIntervalSince1970]) else { return nil }
+        }
+        guard connection.changes == 1 else { return nil }
         let id = sqlite3_last_insert_rowid(db)
         run("""
         INSERT INTO pages(key, url, title, host, count, last) VALUES(?, ?, ?, ?, ?, ?)
