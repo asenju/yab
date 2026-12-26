@@ -200,6 +200,27 @@ struct PromisesTests {
         #expect(!Promises.due(item(done), now: now))
     }
 
+    @Test func checkForRepliesOnlyInTheirWindow() {
+        let store = MailStore(file: MailStore.memory)
+        let sender = MailPerson(name: "Sam", address: "sam@example.org")
+        let me = MailPerson(name: "Me", address: "me@example.org")
+        let due = Self.wednesday
+        let promise = MailPromised(message: "p", thread: "deck", quote: "I'll send you the deck.", person: sender.name,
+                                   address: sender.address, kind: .file, due: due, at: due.addingTimeInterval(-86_400), theirs: true)
+        func read(_ elapsed: TimeInterval) -> Promises.Item {
+            Promises.mailItem(promise, account: me.address, store: store, now: due.addingTimeInterval(elapsed))
+        }
+
+        store.put([MailMessage(id: "on-time", thread: "deck", from: sender, to: [me], subject: "Deck", snippet: "", date: due, labels: ["INBOX"])])
+        #expect(Promises.due(read(86_400), now: due.addingTimeInterval(86_400)))
+        store.put([MailMessage(id: "later", thread: "deck", from: sender, to: [me], subject: "Deck", snippet: "",
+                               date: due.addingTimeInterval(60), labels: ["INBOX"])])
+        #expect(!read(3600).heard)
+        #expect(read(86_400).heard)
+        #expect(read(Promises.after).heard)
+        #expect(!read(Promises.after + 1).heard)
+    }
+
     // MARK: - the field and the budget
 
     static func hint(_ id: String, due: TimeInterval? = nil, day: Bool? = nil) -> Hint {
