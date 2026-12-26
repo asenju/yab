@@ -1640,6 +1640,11 @@ public final class MailStore: @unchecked Sendable {
 
     // MARK: - sense
 
+    /// The rules read a thread's words and HTML, without its files or invitations.
+    func messagesForRules(_ thread: String) -> [MailMessage] {
+        queue.sync { messages(where: "m.thread = ? ORDER BY m.at", [thread], parts: false) }
+    }
+
     public func sensed(_ thread: String) -> MailSensed? {
         queue.sync {
             query("SELECT thread, message, needs, gist, due, kind, by_model FROM sense WHERE thread = ?", [thread]).first.map { row in
@@ -3521,7 +3526,7 @@ public final class MailStore: @unchecked Sendable {
 
     // MARK: - rows
 
-    private func messages(where clause: String, _ args: [Any], bodies: Bool = true) -> [MailMessage] {
+    private func messages(where clause: String, _ args: [Any], bodies: Bool = true, parts: Bool = true) -> [MailMessage] {
         // Read by column name, not by place: a column added to or moved in
         // the SELECT can't shift the others.
         let body = bodies ? "b.text AS text, b.html AS html, b.parts AS parts" : "NULL AS text, NULL AS html, NULL AS parts"
@@ -3535,7 +3540,7 @@ public final class MailStore: @unchecked Sendable {
         """, args).compactMap { row in
             guard let id = row.string("id"), let thread = row.string("thread") else { return nil }
             // Its parts read: its files come with it.
-            if row.int64("parts") == 1 { read.append(id) }
+            if parts, row.int64("parts") == 1 { read.append(id) }
             return MailMessage(
                 id: id, thread: thread,
                 from: MailPerson(name: row.string("from_name") ?? "", address: row.string("from_addr") ?? ""),
