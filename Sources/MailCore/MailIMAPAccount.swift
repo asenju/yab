@@ -841,8 +841,8 @@ public actor MailIMAPAccount: MailProvider, MailSyncing {
 
     public func thread(_ id: String, full: Bool) async throws -> [MailMessage] {
         var out: [MailMessage] = []
-        for message in store.messages(thread: id) {
-            if let got = try await self.message(message.id, full: full) { out.append(got) }
+        for messageID in store.messageIDs(threads: [id]) {
+            if let got = try await self.message(messageID, full: full) { out.append(got) }
         }
         return out
     }
@@ -873,7 +873,7 @@ public actor MailIMAPAccount: MailProvider, MailSyncing {
     private func applying(_ edit: MailEdit, in store: MailStore) async throws {
         let ids: [String]
         switch edit.target {
-        case .thread(let t): ids = store.messages(thread: t).map(\.id)
+        case .thread(let t): ids = store.messageIDs(threads: [t])
         case .threads(let ts): ids = store.messageIDs(threads: ts)
         case .messages(let ms): ids = ms
         }
