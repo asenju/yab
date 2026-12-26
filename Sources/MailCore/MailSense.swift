@@ -681,7 +681,7 @@ public enum MailSense {
         // The user's own last words before each mail the model reads.
         var earlier: [String: String] = [:]
         for thread in threads {
-            let messages = store.messages(thread: thread.id)
+            let messages = model ? store.messages(thread: thread.id) : store.messagesForRules(thread.id)
             guard let sensed = rules(thread, messages: messages, me: me, now: now) else { continue }
             if sensed.kind == .code, let message = messages.first(where: { $0.id == sensed.message }),
                let code = MailCodeWords.read(subject: message.subject, text: message.text ?? message.snippet,
@@ -753,7 +753,7 @@ public enum MailSense {
         let me = store.me
         let ids = store.unsensedInbox(limit: limit)
         guard !ids.isEmpty else { return 0 }
-        let read = store.threads(ids: ids).compactMap { thread in rules(thread, messages: store.messages(thread: thread.id), me: me, now: now) }
+        let read = store.threads(ids: ids).compactMap { thread in rules(thread, messages: store.messagesForRules(thread.id), me: me, now: now) }
         // In one transaction, as a run keeps what it read.
         store.keep(read)
         return read.count
