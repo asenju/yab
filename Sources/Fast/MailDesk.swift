@@ -1040,9 +1040,13 @@ final class MailDesk: ObservableObject {
             counts["later", default: 0] += later.count
             if split == "later" { rows += later }
             // Promised: what you owe, soonest day first (MailPromise).
-            let promised = self.promised(engine, now: now)
-            counts[MailPromise.list, default: 0] += promised.count
-            if split == MailPromise.list { rows += promised }
+            if split == MailPromise.list {
+                let promised = self.promised(engine, now: now)
+                counts[MailPromise.list, default: 0] += promised.count
+                rows += promised
+            } else {
+                counts[MailPromise.list, default: 0] += promisedCount(in: look, now: now)
+            }
         }
         if split == "later" { return (rows.sorted { $0.at < $1.at }, counts, rows.count) }
         if split == MailPromise.list { return (Array(rows.prefix(max(limit, 1))), counts, rows.count) }
@@ -1478,6 +1482,24 @@ final class MailDesk: ObservableObject {
                    line: draft.map { MailSense.line($0.body, subject: $0.subject) } ?? thread.map { MailSense.withoutSubject($0.snippet, subject: $0.subject) } ?? "", at: thread?.last ?? Date(),
                    unread: false, count: 1, when: item.kind == .scheduled ? item.said : item.kind == .draft ? " " : "",
                    snoozed: false, scheduled: item.kind == .scheduled ? item.seq : nil, kept: item)
+    }
+
+    /// Away from Promised, count its threads together without building rows
+    /// or looking for meetings. A promise can outlive its thread.
+    static func promisedCount(in store: MailStore, now: Date) -> Int {
+        var pending = Set<String>(), ids: [String] = []
+        for promise in MailPromise.open(in: store, now: now) where pending.insert(promise.thread).inserted {
+            // MailStore reads headers as C strings. Keep a malformed id
+            // from supplying a different thread with the same prefix.
+            if !promise.thread.utf8.contains(0) { ids.append(promise.thread) }
+        }
+        let threads = store.threads(ids: ids)
+        guard threads.count < pending.count else { return threads.count }
+        // A failed batch can also leave gaps. Check only those individually.
+        pending.subtract(threads.map(\.id))
+        var count = threads.count
+        for id in pending where store.thread(id) != nil { count += 1 }
+        return count
     }
 
     /// Promised: a row a thread with what you promised in it, its soonest:
