@@ -33,10 +33,9 @@ final class Promises {
         var id: String { page == nil ? Promises.id(promise) : (promise.theirs ? "promise.theirs.web." : "promise.mine.web.") + promise.message }
     }
 
-    /// Every account's open promises, both ways, with whether they spoke
-    /// up after the day theirs named. The address field asks for these as
-    /// it composes its first rows, so they are read through the store's
-    /// WAL reader: a sync write never holds the click (row 857).
+    /// Every account's open promises, both ways. The address field asks
+    /// for these as it composes its first rows, so they are read through
+    /// the store's WAL reader: a sync write never holds the click (row 857).
     func items(now: Date) -> [Item] {
         let said = web.filter { $0.promise.state == .open || $0.promise.state == .judgment }
         guard MailCenter.shared.connected else { return testing + said }
@@ -44,15 +43,21 @@ final class Promises {
         for engine in MailCenter.shared.engines.values {
             let store = engine.store.off
             for promise in store.promises(states: [.open, .judgment]) {
-                var item = Item(promise: promise, account: engine.account)
-                if promise.theirs, let due = promise.due, due < now {
-                    item.heard = store.messages(thread: promise.thread)
-                        .contains { $0.from.address.lowercased() == promise.address && $0.date > due }
-                }
-                out.append(item)
+                out.append(Self.mailItem(promise, account: engine.account, store: store, now: now))
             }
         }
         return out + testing
+    }
+
+    /// A reply can only silence a row. Read the thread only if the
+    /// promise would be due without a reply.
+    nonisolated static func mailItem(_ promise: MailPromised, account: String, store: MailStore, now: Date) -> Item {
+        var item = Item(promise: promise, account: account)
+        if promise.theirs, let due = promise.due, Self.due(item, now: now) {
+            item.heard = store.messages(thread: promise.thread)
+                .contains { $0.from.address.lowercased() == promise.address && $0.date > due }
+        }
+        return item
     }
 
     /// Promises a test world hands over (bench `hints-promises` add).
