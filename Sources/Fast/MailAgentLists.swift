@@ -66,7 +66,7 @@ extension MailAgent {
         guard !got.rows.isEmpty else { return ["text": "\(name): nothing."] }
         var lines: [String] = []
         for row in got.rows {
-            guard let engine = center.engines[row.account], let thread = engine.store.thread(row.thread) else { continue }
+            guard let engine = center.engines[row.account], let thread = engine.store.threadLine(row.thread) else { continue }
             var line = describe(thread, account: row.account, now: now, labels: labelNames(engine.store))
             if !row.when.isEmpty { line += " · " + row.when }
             if !row.opened.isEmpty { line += " · " + row.opened }
@@ -126,7 +126,7 @@ extension MailAgent {
         for engine in engines {
             let names = labelNames(engine.store)
             for followup in engine.store.followups() where followup.fired == nil {
-                guard let thread = engine.store.thread(followup.thread) else { continue }
+                guard let thread = engine.store.threadLine(followup.thread) else { continue }
                 lines.append((followup.until, describe(thread, account: engine.account, now: now, labels: names)
                     + " · back " + MailFollowups.said(followup.until, now: now) + " if no reply"))
             }
@@ -143,7 +143,7 @@ extension MailAgent {
         }
         var lines: [(Date, String)] = []
         for row in MailDesk.read(split: "sent", query: "", account: account, limit: 100).rows where !row.opened.isEmpty {
-            guard let engine = engines.first(where: { $0.account == row.account }), let thread = engine.store.thread(row.thread) else { continue }
+            guard let engine = engines.first(where: { $0.account == row.account }), let thread = engine.store.threadLine(row.thread) else { continue }
             let store = engine.store
             let mine = Set(([store.me] + store.aliases).map { $0.lowercased() })
             let ids = store.messages(thread: row.thread).filter { mine.contains($0.from.address.lowercased()) }.map(\.rfcID)
