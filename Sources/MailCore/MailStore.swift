@@ -1091,14 +1091,29 @@ public final class MailStore: @unchecked Sendable {
         return queue.sync { strings("SELECT id FROM messages WHERE \(unknown) ORDER BY at DESC LIMIT ?", [limit]) }
     }
 
+    private static let headerColumns = late.map(\.column) + ["unsubscribe_post"]
+    private static let fillHeaders = headerColumns.map { "\($0) = coalesce(\($0), '')" }.joined(separator: ", ")
+    private static let missingHeaders = headerColumns.map { "\($0) IS NULL" }.joined(separator: " OR ")
+
     /// Those of these messages still not known once Gmail was asked (gone
     /// since): known to have none, so they aren't asked for again.
     func noHeaders(_ ids: [String]) {
         guard !ids.isEmpty else { return }
         queue.sync {
-            for id in ids {
-                for (column, _) in MailStore.late { run("UPDATE messages SET \(column) = '' WHERE id = ? AND \(column) IS NULL", [id]) }
-                run("UPDATE messages SET unsubscribe_post = '' WHERE id = ? AND unsubscribe_post IS NULL", [id])
+            for start in stride(from: 0, to: ids.count, by: 400) {
+                let chunk = Array(ids[start..<min(ids.count, start + 400)])
+                let marks = Array(repeating: "?", count: chunk.count).joined(separator: ",")
+                if run("""
+                UPDATE messages SET \(MailStore.fillHeaders)
+                WHERE id IN (\(marks)) AND (\(MailStore.missingHeaders))
+                """, chunk) { continue }
+
+                // One refused header shouldn't leave the others unknown.
+                for id in chunk {
+                    for column in MailStore.headerColumns {
+                        run("UPDATE messages SET \(column) = '' WHERE id = ? AND \(column) IS NULL", [id])
+                    }
+                }
             }
         }
     }
