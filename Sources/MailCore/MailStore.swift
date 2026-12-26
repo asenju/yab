@@ -3164,19 +3164,46 @@ public final class MailStore: @unchecked Sendable {
         }
     }
 
-    /// Every draft with words in it, a file of its own, or a forward with
-    /// someone to go to, newest first: the mail column's Kept.
+    /// Inside the store's queue. Both lists start with words, a file of the
+    /// draft's own, or a forward with someone to go to, newest first.
+    private func draftRows() -> [SQLiteRow] {
+        let attached = draftFilesKept ? " OR EXISTS (SELECT 1 FROM draft_files f WHERE f.draft = drafts.id AND f.message = '')" : ""
+        return query(draftsWhole ? """
+        SELECT id, thread, recipients, subject, body, forwarded FROM drafts
+        WHERE length(trim(body)) > 0 OR (forwarded != '' AND length(trim(recipients)) > 0)\(attached) ORDER BY updated DESC
+        """ : "SELECT id, thread, recipients, subject, body, '' FROM drafts WHERE length(trim(body)) > 0\(attached) ORDER BY updated DESC", [])
+    }
+
+    /// The agent lists a draft's recipients, words and file names too.
     public func drafts() -> [MailDraft] {
         queue.sync {
-            let attached = draftFilesKept ? " OR EXISTS (SELECT 1 FROM draft_files f WHERE f.draft = drafts.id AND f.message = '')" : ""
-            return query(draftsWhole ? """
-            SELECT id, thread, recipients, subject, body, forwarded FROM drafts
-            WHERE length(trim(body)) > 0 OR (forwarded != '' AND length(trim(recipients)) > 0)\(attached) ORDER BY updated DESC
-            """ : "SELECT id, thread, recipients, subject, body, '' FROM drafts WHERE length(trim(body)) > 0\(attached) ORDER BY updated DESC", []).map { row in
+            draftRows().map { row in
                 let id = row[0] as? String ?? ""
                 return MailDraft(id: id, thread: row[1] as? String ?? "", to: MailPerson.list(row[2] as? String ?? ""),
                                  subject: row[3] as? String ?? "", body: row[4] as? String ?? "", forwarded: row[5] as? String ?? "",
                                  files: draftFiles(id))
+            }
+        }
+    }
+
+    public struct KeptDraft {
+        public let id: String
+        public let thread: String
+        public let subject: String
+        public let forwarded: String
+    }
+
+    /// The column needs a draft's files only when they decide whether to
+    /// show it. An original attachment alone doesn't count.
+    public func keptDrafts(excluding sending: Set<String>) -> [KeptDraft] {
+        queue.sync {
+            draftRows().compactMap { row in
+                let id = row[0] as? String ?? ""
+                guard !sending.contains(id) else { return nil }
+                let subject = row[3] as? String ?? ""
+                if subject.isEmpty, (row[4] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                   draftFiles(id).allSatisfy(\.original) { return nil }
+                return KeptDraft(id: id, thread: row[1] as? String ?? "", subject: subject, forwarded: row[5] as? String ?? "")
             }
         }
     }
