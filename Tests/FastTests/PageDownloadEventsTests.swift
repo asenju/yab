@@ -38,6 +38,13 @@ struct PageDownloadEventsTests {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { server.stop(); try? FileManager.default.removeItem(at: folder) }
         let view = PageView(frame: .zero, configuration: WKWebViewConfiguration())
+        // An unhosted view can lose its foreground assertion mid-transfer.
+        // Load a document in the offscreen window before starting the download.
+        Bench.shared.keepSharing(view)
+        defer { Bench.shared.doneSharing(view, of: nil) }
+        view.loadHTMLString("<title>Download</title>", baseURL: nil)
+        let ready = try await Loaded.until(10) { view.title == "Download" && !view.isLoading }
+        try #require(ready)
         let listener = Listener(), next = Listener()
         let raw: WKDownload = await withCheckedContinuation { done in
             view.startDownload(using: URLRequest(url: server.url(cut ? "/cut" : "/slow"))) { download in

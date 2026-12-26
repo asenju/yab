@@ -88,6 +88,7 @@ struct ExtensionRuleUpdatesTests {
         })().catch((e) => say(JSON.stringify({threw: String(e)})));
         """.write(to: folder.appendingPathComponent("worker.js"), atomically: true, encoding: .utf8)
         if shim { try ExtensionShims.prepare(folder, fresh: true) }
+        try "<title>Rules</title>".write(to: folder.appendingPathComponent("rules.html"), atomically: true, encoding: .utf8)
         let controller = TestExtensions.controller()
         let answers = Answers()
         controller.delegate = answers
@@ -97,6 +98,13 @@ struct ExtensionRuleUpdatesTests {
         answers.start = Date()
         try controller.load(context)
         defer { try? controller.unload(context) }
+        // Keep a page of this extension active while WebKit compiles the rules.
+        // Otherwise the worker can stop before it reports the result.
+        let configuration = try #require(context.webViewConfiguration)
+        let page = PageView(frame: .zero, configuration: configuration)
+        Bench.shared.keepSharing(page)
+        defer { Bench.shared.doneSharing(page, of: nil) }
+        page.load(URLRequest(url: context.baseURL.appendingPathComponent("rules.html")))
         // WebKit alone compiles 60,000 rules before it answers: 12 s on an
         // idle Mac with macOS 27, past a minute beside a build.
         let came = try await Loaded.until(300, every: .milliseconds(100)) { answers.said.contains(where: { $0 != "rules start" }) }
