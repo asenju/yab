@@ -374,6 +374,37 @@ struct MailMemoryTests {
 
     // MARK: - building
 
+    @Test func coverageWhileListingAndAcrossAccounts() throws {
+        let memory = MailMemory(file: temp())
+        defer { MailMemory.delete(memory.file) }
+        memory.later([message("a", "The website renews in March.")])
+        memory.wait(["b", "c"])
+        let unknown = memory.coverage()
+        #expect(unknown.mails == 1 && unknown.waiting == 2 && unknown.about == 0 && !unknown.built)
+        memory.set("estimate", "2")
+        #expect(memory.coverage().about == 3)
+        memory.set("estimate", "10")
+        let estimated = memory.coverage()
+        #expect(estimated.about == 10 && !estimated.listed)
+        memory.set("listed", "done")
+        let listed = memory.coverage()
+        #expect(listed.listed && !listed.built && listed.about == 3)
+        let full = memory.progress()
+        #expect(full.coverage == listed && full.chunks == 1)
+        let sizes = try ["", "-wal"].map { try FileManager.default.attributesOfItem(atPath: memory.file.path + $0)[.size] as? Int64 }
+        #expect(memory.bytes == sizes.compactMap { $0 }.reduce(0, +) && memory.bytes == full.bytes)
+
+        memory.waited(["b", "c"])
+        let done = memory.coverage()
+        #expect(done.built && done.about == 1)
+        #expect((done + unknown).about == 0)
+        #expect((done + estimated).about == 11 && !(done + estimated).listed)
+        #expect((done + listed).waiting == 2 && !(done + listed).built)
+        #expect((done + done).built && (done + done).mails == 2)
+        memory.close()
+        #expect(memory.coverage() == .empty && memory.progress() == MailMemoryProgress(bytes: memory.bytes))
+    }
+
     @Test func buildsFiveYearsAndLeavesSpamAndTrashOut() async throws {
         let (store, gmail, fake) = world()
         seed(fake)
