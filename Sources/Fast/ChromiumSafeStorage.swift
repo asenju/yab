@@ -12,6 +12,16 @@ enum ChromiumSafeStorage {
 
     struct Failure: Error { let status: OSStatus }
 
+    /// Why no Chromium page can load: the secret was refused, couldn't be
+    /// read, or macOS is still asking for it. The page says so
+    /// (PageLoadFailure.needsKeychain).
+    struct Unavailable: CustomNSError, CustomStringConvertible {
+        static let errorDomain = "YabSafeStorage"
+        let status: OSStatus
+        var errorCode: Int { Int(status) }
+        var description: String { "Yab Safe Storage unavailable (\(status))" }
+    }
+
     /// Separate lookup from creation: denied/unreadable is never 'not found'.
     /// Duplicate creation is an inter-process race, resolved by reading the
     /// winning item; an existing secret is never updated or replaced.
@@ -68,16 +78,21 @@ enum ChromiumSafeStorage {
     /// refused read used to come back with every helper start: the helper
     /// fails closed on EOF, Yab starts another for the tabs waiting, and
     /// macOS asked again, prompt after prompt. Now Deny (or Cancel) stands
-    /// until Yab is quit and opened again, and an allowed read is not
-    /// repeated for a restarted helper. Any other failure (a keychain still
+    /// until the person asks for the page again themselves, with Try Again
+    /// or Reload (`askAgain`), and an allowed read is not repeated for a
+    /// restarted helper. Any other failure (a keychain still
     /// locked after login, no UI possible, an I/O error) showed the person
     /// nothing, so the next helper start reads again: a start comes only from
     /// a page asking for one or the helper's bounded recovery, never a spin.
     /// Concurrent askers wait for the first answer, never a second window.
     final class Once: @unchecked Sendable {
+        /// Held through a read, which lasts as long as macOS's window is up.
+        private let reading = NSLock()
+        /// Held for a moment only, so the main thread can look any time.
         private let lock = NSLock()
         private var secret: Data?
-        private var refusal: Failure?
+        private var failure: Failure?
+        private var asking = false
 
         /// What a person's answer in the system's window returns: Deny is
         /// errSecAuthFailed, closing or Cancel errSecUserCanceled.
@@ -85,23 +100,37 @@ enum ChromiumSafeStorage {
             status == errSecAuthFailed || status == errSecUserCanceled
         }
 
+        /// The person's Deny, never waiting for an answer still to come.
         var refused: Failure? {
-            lock.lock(); defer { lock.unlock() }
-            return refusal
+            lock.withLock { failure.flatMap { Self.isRefusal($0.status) ? $0 : nil } }
         }
 
+        /// Set while the secret isn't there: its last read failed, or macOS
+        /// is asking now.
+        var unavailable: Unavailable? {
+            lock.withLock {
+                if asking { return Unavailable(status: errSecInteractionRequired) }
+                return failure.map { Unavailable(status: $0.status) }
+            }
+        }
+
+        /// The person's own Try Again or Reload: the next read asks macOS
+        /// once more. Never called for a page, an agent or an extension.
+        func askAgain() { lock.withLock { failure = nil } }
+
         func value(_ read: () throws -> Data) throws -> Data {
-            lock.lock(); defer { lock.unlock() }
-            if let secret { return secret }
-            if let refusal { throw refusal }
+            reading.lock(); defer { reading.unlock() }
+            if let secret = lock.withLock({ secret }) { return secret }
+            if let refused { throw refused }
+            lock.withLock { asking = true }
             do {
                 let data = try read()
-                secret = data
+                lock.withLock { secret = data; failure = nil; asking = false }
                 return data
             } catch {
-                let failure = error as? Failure ?? Failure(status: errSecIO)
-                if Self.isRefusal(failure.status) { refusal = failure }
-                throw failure
+                let failed = error as? Failure ?? Failure(status: errSecIO)
+                lock.withLock { failure = failed; asking = false }
+                throw failed
             }
         }
     }

@@ -21,6 +21,7 @@ final class ChromiumProcess {
     private var generation = UUID()
     private var pages: [String: WeakPage] = [:]
     private var early: [YabCoreEvent] = []
+    private var hidden = ChromiumHiddenTabs()
     private var adopting: Set<String> = []
     private var downloads: [String: ChromiumDownload] = [:]
     private var sources = DownloadSources()
@@ -157,7 +158,8 @@ final class ChromiumProcess {
         if child.arguments?.contains("--use-mock-keychain") == true { broker = nil }
         else {
             // Refused this launch: a helper would only fail closed on EOF and
-            // be started again for the waiting tabs. Start none until relaunch.
+            // be started again for the waiting tabs. Start none until the
+            // person's own Try Again or Reload (Tab.askKeychainAgain).
             if let refused = ChromiumSafeStorage.launch.refused {
                 throw YabCoreError.transport("Yab Safe Storage unavailable (\(refused.status))")
             }
@@ -301,6 +303,27 @@ final class ChromiumProcess {
         buffered.forEach(page.receive)
         page.accessibilityAttached()
     }
+    /// A tab Yab works in out of sight, with no ChromiumPage. The helper asks
+    /// about its loads as about any tab's, and holds each until it is
+    /// answered: this one's are always let through.
+    func openHidden(profile: String, url: String = "about:blank", core: YabCoreClient) async throws -> String {
+        let id = try await core.createTab(profile: profile, url: url)
+        // Not this helper's any more: nothing of the tab will be heard here.
+        guard isCurrent(core) else { return id }
+        // What it asked before its name came back was kept with the rest.
+        let kept = early.filter { $0.tab == id }
+        early.removeAll { $0.tab == id }
+        hidden.insert(id)
+        kept.forEach { _ = receiveHidden($0, core) }
+        return id
+    }
+    private func receiveHidden(_ event: YabCoreEvent, _ core: YabCoreClient) -> Bool {
+        guard hidden.take(event) else { return false }
+        if let reply = ChromiumHiddenTabs.reply(to: event) {
+            Task { _ = try? await core.request("page.actionReply", params: reply) }
+        }
+        return true
+    }
     /// The probe waits for OnBeforeClose without delivering it to the detached page.
     func bufferedCloseForTesting(_ id: String) -> Bool {
         Store.testing && early.contains { $0.tab == id && $0.name == "tab.closed" }
@@ -373,6 +396,7 @@ final class ChromiumProcess {
             return
         }
         guard let id = event.tab else { return }
+        if receiveHidden(event, source) { return }
         // A closed tab kept for its file: nothing of its page is anyone's.
         if sources.held.contains(id) {
             if event.name == "tab.closed" { sources.held.remove(id) }
@@ -413,7 +437,7 @@ final class ChromiumProcess {
         let lostDownloads = Array(downloads.values); downloads.removeAll()
         lostDownloads.forEach { $0.fail(YabCoreError.disconnected) }
         let live = pages.values.compactMap(\.value)
-        pages.removeAll(); early.removeAll(); adopting.removeAll()
+        pages.removeAll(); early.removeAll(); adopting.removeAll(); hidden = ChromiumHiddenTabs()
         let recover = mayRecover()
         LaunchJournal.record(recover ? "core.recovery.allowed" : "core.recovery.stopped", child: endedPID)
         live.forEach { $0.helperExited(recover: recover) }
@@ -623,5 +647,25 @@ final class ChildExit: @unchecked Sendable {
             let continuation = lock.withLock { waiting.removeValue(forKey: id) }
             continuation?.resume(returning: nil)
         }
+    }
+}
+
+/// The tabs Yab opened for its own work, which no page here answers for.
+struct ChromiumHiddenTabs {
+    private var ids = Set<String>()
+
+    mutating func insert(_ id: String) { ids.insert(id) }
+
+    /// True for an event of one of them: nobody else is to hear it.
+    mutating func take(_ event: YabCoreEvent) -> Bool {
+        guard let id = event.tab, ids.contains(id) else { return false }
+        if event.name == "tab.closed" { ids.remove(id) }
+        return true
+    }
+
+    /// The yes to a load the helper holds, or nil for anything else.
+    static func reply(to event: YabCoreEvent) -> [String: JSONValue]? {
+        guard event.name == "page.action", let id = event.tab, let token = event.params["request"]?.string else { return nil }
+        return ["tab": .string(id), "request": .string(token), "allow": .bool(true)]
     }
 }

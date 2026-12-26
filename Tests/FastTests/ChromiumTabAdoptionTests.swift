@@ -152,4 +152,23 @@ struct ChromiumTabAdoptionTests {
         #expect(ChromiumTabAdoption.install(event(profile: Space.firstID.uuidString, privateMode: true), opener: nil) == nil)
         #expect(ChromiumTabAdoption.install(event(profile: "private-" + Space.firstID.uuidString, privateMode: false), opener: nil) == nil)
     }
+
+    /// #1221: as LinkWindowOpensBesideTests has it for WebKit.
+    @Test func whatASmallWindowsPageOpensStaysBesideIt() {
+        let now = ProcessInfo.processInfo.systemUptime
+        var params: [String: JSONValue] = ["creationPurpose": .string("popup"), "foreground": .bool(true)]
+        #expect(ChromiumTabAdoption.staysBeside(params, press: nil))
+        #expect(ChromiumTabAdoption.staysBeside(params, press: ([], 0, now)))
+        // A new tab you asked for goes to the row.
+        #expect(!ChromiumTabAdoption.staysBeside(params, press: (.command, 0, now)))
+        #expect(!ChromiumTabAdoption.staysBeside(params, press: ([.command, .shift], 0, now)))
+        #expect(!ChromiumTabAdoption.staysBeside(params, press: ([], 4, now)))
+        // An old press says nothing of this page.
+        #expect(ChromiumTabAdoption.staysBeside(params, press: (.command, 0, now - 5)))
+        params["foreground"] = .bool(false)
+        #expect(!ChromiumTabAdoption.staysBeside(params, press: nil))
+        params["foreground"] = .bool(true)
+        params["creationPurpose"] = .string("extension")
+        #expect(!ChromiumTabAdoption.staysBeside(params, press: nil))
+    }
 }

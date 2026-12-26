@@ -51,6 +51,40 @@ struct ChromiumHoverTests {
         #expect(status.pointed == nil)
     }
 
+    /// Row 2960: the page's tooltip and link stayed over the app in front.
+    @Test func anotherAppInFrontEndsThePagesHoverUntilYabIsBack() {
+        _ = NSApplication.shared
+        PageBehind.start()
+        let center = NotificationCenter.default
+        let tab = Tab(shy: true)
+        let page = ChromiumPage(tab: tab)
+        let remote = "behind-test-" + UUID().uuidString
+        page.adoptRemote(remote)
+        defer {
+            center.post(name: NSApplication.didBecomeActiveNotification, object: NSApp)
+            page.retire(call: false, pictureInPicture: false); ChromiumProcess.shared.detach(remote); tab.close()
+        }
+        let status = LinkStatus.shared
+        page.hoverMoved(); status.pointerMoved()
+        page.hoverStatus("https://example.test/first")
+        page.receiveTooltip("A title")
+        #expect(status.pointed != nil && page.tipText == "A title")
+
+        center.post(name: NSApplication.didResignActiveNotification, object: NSApp)
+        #expect(status.pointed == nil && page.tipText.isEmpty && !page.hoverAdmitted)
+        // What the page says late, even after a stray move, shows nothing.
+        page.hoverMoved(); status.pointerMoved()
+        page.hoverStatus("https://example.test/late")
+        page.receiveTooltip("Late")
+        #expect(status.pointed == nil && page.tipText.isEmpty)
+
+        center.post(name: NSApplication.didBecomeActiveNotification, object: NSApp)
+        page.hoverMoved(); status.pointerMoved()
+        page.hoverStatus("https://example.test/second")
+        page.receiveTooltip("Back")
+        #expect(status.pointed != nil && page.tipText == "Back")
+    }
+
     @Test func anEmptyDelayedStatusDoesNotSpendTheMoveBeforeItsLinkArrives() {
         _ = NSApplication.shared
         let tab = Tab(shy: true)

@@ -89,7 +89,7 @@ final class LinkStatus: ObservableObject {
     /// WebKit's word on what is under the pointer in a page: a link, or none.
     func pointed(at url: URL?, in tab: Tab.ID?, keys: NSEvent.ModifierFlags, label: String? = nil) {
         told += 1
-        let now = url.flatMap { url in tab.map { Pointed(tab: $0, url: url, label: label) } }
+        let now = PageBehind.shared.quiet ? nil : url.flatMap { url in tab.map { Pointed(tab: $0, url: url, label: label) } }
         under = now
         let shown = rule.next(showing: pointed, offered: now)
         if pointed != shown { pointed = shown; changed += 1 }
@@ -108,6 +108,12 @@ final class LinkStatus: ObservableObject {
     func forget(_ tab: Tab.ID) {
         if pointed?.tab == tab { pointed = nil }
         if under?.tab == tab { under = nil }
+    }
+
+    /// Another app is in front: no page is under the pointer.
+    func clear() {
+        if pointed != nil { pointed = nil }
+        under = nil
     }
 
     /// What a click with these keys does, by the link policy in

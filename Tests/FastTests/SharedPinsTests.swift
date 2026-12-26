@@ -1312,4 +1312,23 @@ private final class World {
         }
         Store.settings.removeObject(forKey: "window.\(id.uuidString).space")
     }
+
+    /// #397: the keys and the menus follow the tab on screen, as its own menu
+    /// does; a tab behind is sent, and the window stays.
+    @MainActor @Test func sendingTheTabOnScreenTakesTheWindowWithIt() {
+        let world = World()
+        defer { world.close() }
+        let browser = world.browser, home = browser.spaceID
+        let work = world.space("Work")
+        let front = world.page("https://example.test/front"), behind = world.page("https://example.test/behind")
+        let stays = world.page("https://example.test/stays")
+        browser.lay([front, behind, stays])
+        browser.activeID = front.id
+        browser.sendTabs([behind], to: work)
+        #expect(browser.spaceID == home)
+        #expect(browser.activeID == front.id)
+        browser.sendTabs(browser.chosen, to: work)
+        #expect(browser.spaceID == work)
+        #expect(browser.active?.address?.path == "/front" || browser.active?.pending?.path == "/front")
+    }
 }

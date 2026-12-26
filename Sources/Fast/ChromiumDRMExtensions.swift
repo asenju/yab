@@ -78,7 +78,7 @@ final class ChromiumDRMExtensionSession {
         let task = Task { @MainActor in
             try await ChromiumPrivateProfiles.open(profile, privateMode: privateMode, core: current)
             guard !retired, !Task.isCancelled else { throw CancellationError() }
-            let id = try await current.createTab(profile: profile, url: "chrome://extensions/")
+            let id = try await ChromiumProcess.shared.openHidden(profile: profile, url: "chrome://extensions/", core: current)
             do {
                 guard !retired, !Task.isCancelled else { throw CancellationError() }
                 _ = try await current.request("tab.visible", params: ["tab": .string(id), "visible": .bool(false)])

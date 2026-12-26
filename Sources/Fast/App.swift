@@ -3036,7 +3036,7 @@ struct ContentView: View {
             let index = (Int(action.rawValue.dropFirst(9)) ?? 1) - 1
             let order = browser.turnOrder
             if order.indices.contains(index), order[index].id != Space.mailID, !browser.chosen.isEmpty {
-                browser.moveTabs(browser.chosen, to: order[index].id)
+                browser.sendTabs(browser.chosen, to: order[index].id)
             }
         case .newSmallWindow:
             guard browser.prefs.smallKey else { return false }

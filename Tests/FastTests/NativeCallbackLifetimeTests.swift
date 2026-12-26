@@ -12,6 +12,8 @@ struct NativeCallbackLifetimeTests {
 
     @Test func linkMonitorDeliversMovesSynchronouslyAndDoesNotOwnStatus() throws {
         _ = NSApplication.shared
+        // Yab is in front here, whatever a test before this one said.
+        NotificationCenter.default.post(name: NSApplication.didBecomeActiveNotification, object: NSApp)
         var status: LinkStatus? = LinkStatus()
         weak var weakStatus = status
         let url = URL(string: "https://example.test/a")!, tab = UUID()

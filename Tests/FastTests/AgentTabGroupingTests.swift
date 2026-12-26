@@ -134,4 +134,23 @@ struct AgentTabGroupingTests {
             #expect(AgentRow.workers(in: w.browser).first?.tabs.map(\.id) == [first.id, second.id])
         }
     }
+
+    /// #1436: the agents' row is only in the column. With the tabs across
+    /// the top they have their folder there, not out of sight.
+    @Test func acrossTheTopTheAgentsTabsHaveTheirFolder() throws {
+        let w = World(row: true); defer { w.close() }
+        let side = w.browser.prefs.sidebar
+        w.browser.takeOwnFolders()
+        defer { w.browser.prefs.sidebar = side }
+        let session = try w.attach("bb")
+        let first = w.tab(session), second = w.tab(session)
+        w.browser.prefs.sidebar = true
+        w.browser.folderBook.refresh()
+        #expect(w.browser.folderBook.folders.isEmpty)
+        #expect(w.browser.folderBook.away == [first.id, second.id])
+        w.browser.prefs.sidebar = false
+        w.browser.folderBook.refresh()
+        #expect(w.browser.folderBook.folders.map(\.id) == [session.id])
+        #expect(w.browser.folderBook.away.isEmpty)
+    }
 }

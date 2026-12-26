@@ -130,7 +130,7 @@ struct Page: View {
             }
 
             if let failure = tab.failure {
-                Trouble(message: failure) { tab.reload() }
+                Trouble(message: failure) { tab.askKeychainAgain(); tab.reload() }
                     .transition(.opacity)
             }
 

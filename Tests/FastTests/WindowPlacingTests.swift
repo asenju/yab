@@ -145,4 +145,19 @@ struct WindowPlacingTests {
         #expect(!BrowserWindows.opensInFullScreen(restoring: false, placed: true, purpose: .normal, sourceFullscreen: true))
         #expect(!BrowserWindows.opensInFullScreen(restoring: false, placed: false, purpose: .privateOnly, sourceFullscreen: true))
     }
+
+    /// #390: a private window came up at a new window's size whatever the
+    /// one it was asked from.
+    @Test func aPrivateWindowTakesItsSourcesSize() {
+        let mine = CGSize(width: 1400, height: 880), fresh = BrowserWindows.freshSize
+        #expect(BrowserWindows.size(purpose: .privateOnly, source: mine, filling: false) == mine)
+        #expect(BrowserWindows.size(purpose: .privateOnly, source: mine, filling: true) == fresh)
+        #expect(BrowserWindows.size(purpose: .privateOnly, source: nil, filling: false) == fresh)
+        #expect(BrowserWindows.size(purpose: .normal, source: mine, filling: false) == fresh)
+        // Too large for a step right and down: still wholly on the screen.
+        let source = CGRect(x: 60, y: 40, width: mine.width, height: mine.height)
+        let frame = WindowPlacing.frame(from: source, screens: [laptop], fallback: laptop.frame, open: 1, size: mine)
+        #expect(frame.size == mine)
+        #expect(laptop.visible.contains(frame))
+    }
 }

@@ -1,4 +1,5 @@
 import Foundation
+import JavaScriptCore
 import Testing
 @testable import Fast
 
@@ -64,6 +65,53 @@ struct McpToolsTests {
         let got = McpRun.run("const t = tab('ab12'); try { t.click('e9') } catch (e) { console.log('caught: ' + e.message) } t.click('e9')") { tools.call($0, $1) }
         #expect(got["isError"] as? Bool == true)
         #expect(Self.text(got).contains("caught: stale ref e9"))
+    }
+
+    /// Feedback 3483: `t.scroll(…).catch(…)` was "catch is not a function".
+    @Test func aScrollIsAPromiseThatHasAlreadyRun() {
+        let tools = Tools()
+        let got = McpRun.run("const t = tab('ab12'); t.scroll(null, 300).catch(() => {}); const a = await t.scroll('e4'); t.click('e3'); console.log(t.scroll(null)); return a") { tools.call($0, $1) }
+        #expect(got["isError"] as? Bool == false)
+        #expect(Self.text(got).components(separatedBy: "Nothing on the page changed.").count == 3)
+        #expect(tools.calls.map(\.0) == ["scroll", "scroll", "click", "scroll"])
+        #expect(tools.calls[0].1["ref"] == nil && tools.calls[1].1["ref"] as? String == "e4")
+    }
+
+    @Test func aFailedScrollThrowsAsEveryStepDoes() {
+        let got = McpRun.run("tab('ab12').scroll('e9'); console.log('went on')") { _, _ in
+            ["content": [["type": "text", "text": "stale ref e9, take a new snapshot"]], "isError": true]
+        }
+        #expect(got["isError"] as? Bool == true)
+        #expect(Self.text(got).contains("stale ref e9") && !Self.text(got).contains("went on"))
+    }
+
+    @Test func anEmptyRefIsNotCalledStale() throws {
+        for script in [AgentPage.act, AgentFiles.opener] {
+            let js = try #require(JSContext())
+            js.setObject("", forKeyedSubscript: "ref" as NSString)
+            js.evaluateScript("(async () => {\(script)\n})().then(v => { globalThis.said = v.error })")
+            let said = js.objectForKeyedSubscript("said")?.toString() ?? ""
+            #expect(said.hasPrefix("the ref is empty"), "\(said)")
+        }
+    }
+
+    @Test func theTabListIsShortUnlessAskedForAll() {
+        let long = "https://ads.example/manager?" + String(repeating: "x", count: 200)
+        var tabs: [[String: Any]] = (0..<260).map { ["id": "t\($0)", "whose": "user", "title": "Ad \($0)", "url": long] }
+        tabs.append(["id": "mine", "whose": "yours", "title": "Mine", "url": "https://a.example/"])
+        tabs.append(["id": "front", "whose": "user", "active": true, "title": "Roadmap", "url": "https://b.example/", "visible": false, "space": "Work"])
+        let short = Mcp.tabList(tabs, [:]).components(separatedBy: "\n")
+        #expect(short.count == 51)
+        #expect(short[0] == "mine [yours] Mine, https://a.example/")
+        #expect(short[1] == "front [user] (in front) (parked) (space: Work) Roadmap, https://b.example/")
+        #expect(short[2].count < 120 && short[2].hasSuffix("…"))
+        #expect(short[50].hasPrefix("… 212 more."))
+        #expect(Mcp.tabList(tabs, ["match": "road B.example"]) == short[1])
+        #expect(Mcp.tabList(tabs, ["match": "nothing here"]) == "No tab matches; 262 open.")
+        #expect(Mcp.tabList(tabs, ["limit": 3]).components(separatedBy: "\n").count == 4)
+        let all = Mcp.tabList(tabs, ["full": true])
+        #expect(all.components(separatedBy: "\n").count == 262 && all.contains(long))
+        #expect(Mcp.tabList([], [:]) == "No tabs.")
     }
 
     @Test func coordinateAndRefDragsUseTheSameTool() {

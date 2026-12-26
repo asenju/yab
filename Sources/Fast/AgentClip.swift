@@ -91,7 +91,15 @@ struct AgentClip: Codable, Equatable {
         func encoded(_ words: ArraySlice<String>) -> String {
             words.joined(separator: " ").addingPercentEncoding(withAllowedCharacters: ascii) ?? ""
         }
-        let directive = said.count > 8 ? encoded(said.prefix(4)) + "," + encoded(said.suffix(4)) : encoded(said[...])
+        // Words of several paragraphs are found only by where they begin and
+        // end: a text of one piece is looked for inside one block.
+        let lines = quote.split(whereSeparator: \.isNewline).map { $0.split(whereSeparator: \.isWhitespace).map(String.init) }.filter { !$0.isEmpty }
+        let directive: String
+        if lines.count > 1, let first = lines.first, let last = lines.last {
+            directive = encoded(first.prefix(4)) + "," + encoded(last.suffix(4))
+        } else {
+            directive = said.count > 8 ? encoded(said.prefix(4)) + "," + encoded(said.suffix(4)) : encoded(said[...])
+        }
         // A fragment already there keeps its place; an old text one goes.
         var base = address
         if let old = base.range(of: ":~:") { base = String(base[..<old.lowerBound]) }

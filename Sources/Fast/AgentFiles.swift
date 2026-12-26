@@ -274,6 +274,7 @@ final class AgentFiles {
     /// mouse, for a button that opens one itself.
     static let opener = deep + """
     const S = globalThis.__yab;
+    if (!ref) return { error: 'the ref is empty: give one from the snapshot, such as e12' };
     const el = S && S.refs.get(ref);
     if (!el || !el.isConnected) return { error: 'stale ref ' + ref + ', take a new snapshot' };
     const own = el.matches('input[type=file]') ? el : (el.tagName === 'LABEL' && el.control && el.control.type === 'file' ? el.control : null);

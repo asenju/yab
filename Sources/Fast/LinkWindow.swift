@@ -86,7 +86,7 @@ final class LinkWindow: NSObject, NSWindowDelegate {
     private let holder: PageHolder
     /// What the bar shows beyond the page: the field being typed in, and
     /// a copy just made.
-    private let bar = LinkBarState()
+    let bar = LinkBarState()
     /// A probe's pointer over the field (Bench `fieldhover`).
     func point(_ on: Bool) { bar.pointed = on }
     /// Its corner saying a copy (Bench `links`).
@@ -582,7 +582,7 @@ final class LinkWindow: NSObject, NSWindowDelegate {
         case .peekTab: keep(); return true
         // Through the bar's doors' steer, so the doors answer the keys.
         case .reload: steer.reload(tab); return true
-        case .hardReload: tab.hardReload(); return true
+        case .hardReload: tab.askKeychainAgain(); tab.hardReload(); return true
         case .stopLoading: tab.stop(); return true
         case .back: steer.back(tab, byKey: true); return true
         case .forward: steer.forward(tab, byKey: true); return true

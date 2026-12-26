@@ -31,7 +31,7 @@ enum McpRun {
     Run JavaScript that drives tabs with the same tools, several steps in one call: loops over \
     pages, forms filled in a go, a list scrolled until a row shows. Each method is the tool of the \
     same name and goes through the same checks (Send, Pay and the like still wait for the user). \
-    Synchronous (await is fine and does nothing). Print with console.log; the value you return is \
+    Synchronous (await is fine and does nothing; t.scroll alone gives a promise, already done: await it to read its text). Print with console.log; the value you return is \
     printed too. A failed step throws with the tool's message.
       const t = open(url)            // or tab(id), tabs()
       t.snapshot({interactive})      // text; t.refs(/Invite/) → [{ref, line}], t.find('Save') → ref or null
@@ -176,7 +176,12 @@ enum McpRun {
           if (ref && typeof ref === 'object' && to && typeof to === 'object') return __tool('drag', { tab: id, x: ref.x, y: ref.y, toX: to.x, toY: to.y });
           return to && typeof to === 'object' ? __tool('drag', { tab: id, ref, dx: to.dx || 0, dy: to.dy || 0 }) : __tool('drag', { tab: id, ref, to });
         },
-        scroll(ref, dy = 600) { return ref ? __tool('scroll', { tab: id, ref, dy }) : __tool('scroll', { tab: id, dy }); },
+        // Done by now, and a promise all the same, as scripts chain .catch on
+        // it. A scroll that failed throws here, as every step does.
+        scroll(ref, dy = 600) {
+          const said = ref ? __tool('scroll', { tab: id, ref, dy }) : __tool('scroll', { tab: id, dy });
+          return Object.assign(Promise.resolve(said), { toString: () => said, toJSON: () => said });
+        },
         dialog(accept = true, text) { return __tool('dialog', { tab: id, accept, text }); },
         text() { return __tool('text', { tab: id }); },
         wait(words, seconds) { return __tool('wait', { tab: id, for: words, seconds }); },
@@ -200,7 +205,7 @@ enum McpRun {
       return t;
     }
     function tabs() {
-      return __tool('tabs', {}).split('\n').map(l => { const m = l.match(/^(\w+) \[(\w+)\]/); return m ? { id: m[1], whose: m[2], line: l } : null; }).filter(Boolean);
+      return __tool('tabs', { full: true }).split('\n').map(l => { const m = l.match(/^(\w+) \[(\w+)\]/); return m ? { id: m[1], whose: m[2], line: l } : null; }).filter(Boolean);
     }
     function __native(name, input) {
       const said = __tool(name, input);

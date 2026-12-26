@@ -48,6 +48,11 @@ struct PageHoverTrackingTests {
         #expect(!page.bounds.contains(page.convert(exitPoint, from: nil)), "WebKit maps native exit to a move; its point must be outside")
         try move(310)
         #expect(receiver.moves == 2)
+        // Another app comes to the front: one exit, and none again until a move.
+        NotificationCenter.default.post(name: NSApplication.didResignActiveNotification, object: NSApp)
+        NotificationCenter.default.post(name: NSApplication.didResignActiveNotification, object: NSApp)
+        #expect(receiver.exits.count == 2)
+        NotificationCenter.default.post(name: NSApplication.didBecomeActiveNotification, object: NSApp)
         #expect(wrapped.options == original.options && wrapped.rect == original.rect)
         #expect(PageHoverTracking.take(original, from: page)?.area === wrapped)
         #expect(PageHoverTracking.take(original, from: page) == nil)

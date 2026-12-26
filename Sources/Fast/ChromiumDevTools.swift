@@ -30,6 +30,7 @@ final class ChromiumDevFrontend {
         let profile = owner.chromiumProfile
         tab = Tab(shy: owner.shy, configuration: Web.configuration(shy: owner.shy, store: owner.store), engine: .chromium)
         events.browser = browser
+        events.owner = owner
         tab.warmProfile = profile
         tab.delegate = events
         guard let page = tab.prepareChromiumPageForAdoption(profile: profile) else { tab.close(); return nil }
@@ -304,6 +305,14 @@ struct ChromiumDevHost: NSViewRepresentable {
 @MainActor
 final class ChromiumDevEvents: NSObject, WKNavigationDelegate, WKUIDelegate, PageEvents {
     weak var browser: Browser?
+    /// The tab DevTools is for: a private one's links open privately.
+    weak var owner: Tab?
+
+    /// An address DevTools hands over, as a tab of the window's.
+    func openTab(_ url: URL, foreground: Bool) {
+        guard ["http", "https"].contains(url.scheme?.lowercased() ?? ""), let browser else { return }
+        _ = browser.open(url, foreground: foreground, atEnd: true, from: owner?.shy == true ? owner : nil)
+    }
 
     func page(_ page: any PageHandle, navigation event: PageNavigationEvent) { }
 
@@ -318,9 +327,7 @@ final class ChromiumDevEvents: NSObject, WKNavigationDelegate, WKUIDelegate, Pag
 
     func page(_ page: any PageHandle, open popup: PagePopup,
               reply: @escaping @MainActor (UUID?) -> Void) {
-        if let url = popup.action.request.url, url.scheme == "https" || url.scheme == "http", let browser {
-            _ = browser.open(url, foreground: true, atEnd: true)
-        }
+        if let url = popup.action.request.url { openTab(url, foreground: true) }
         reply(nil)
     }
 }

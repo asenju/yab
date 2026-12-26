@@ -75,6 +75,52 @@ struct ChromiumSafeStorageOnceTests {
         }
     }
 
+    /// Feedback 3490: Deny left every Chromium page failed until Yab quit.
+    @Test func thePersonsOwnRetryAsksOnceMoreAndOnlyOnce() throws {
+        let once = ChromiumSafeStorage.Once()
+        let asks = Counter()
+        let deny: () throws -> Data = { _ = asks.next(); throw ChromiumSafeStorage.Failure(status: errSecAuthFailed) }
+        for _ in 0..<3 { #expect(throws: ChromiumSafeStorage.Failure.self) { try once.value(deny) } }
+        once.askAgain()
+        #expect(once.refused == nil)
+        for _ in 0..<3 { #expect(throws: ChromiumSafeStorage.Failure.self) { try once.value(deny) } }
+        #expect(asks.count == 2)
+        #expect(once.unavailable?.status == errSecAuthFailed)
+        once.askAgain()
+        let secret = Data("synthetic-key".utf8)
+        #expect(try once.value { _ = asks.next(); return secret } == secret)
+        #expect(once.unavailable == nil)
+        once.askAgain()
+        #expect(try once.value(deny) == secret)
+        #expect(asks.count == 3)
+    }
+
+    /// The prompt left alone: starting a second helper looked at `refused`
+    /// on the main thread, which waited there for the person's answer.
+    @Test func aPromptLeftAloneIsSaidWithoutWaitingForItsAnswer() async throws {
+        let once = ChromiumSafeStorage.Once()
+        let shown = DispatchSemaphore(value: 0), answered = DispatchSemaphore(value: 0)
+        let asker = Task.detached {
+            try once.value {
+                shown.signal(); answered.wait()
+                return Data("synthetic-key".utf8)
+            }
+        }
+        await Task.detached { shown.wait() }.value
+        #expect(once.refused == nil)
+        #expect(once.unavailable?.status == errSecInteractionRequired)
+        once.askAgain()
+        #expect(once.unavailable != nil)
+        answered.signal()
+        _ = try await asker.value
+        #expect(once.unavailable == nil)
+    }
+
+    @Test func thePageSaysWhatItWaitsFor() {
+        let error = ChromiumSafeStorage.Unavailable(status: errSecAuthFailed) as NSError
+        #expect(PageLoadFailure.message(domain: error.domain, code: error.code) == PageLoadFailure.needsKeychain)
+    }
+
     @Test func aTransientFailureIsReadAgainAndThenSucceeds() throws {
         for status in [errSecInteractionNotAllowed, errSecNotAvailable, errSecIO] {
             let once = ChromiumSafeStorage.Once()

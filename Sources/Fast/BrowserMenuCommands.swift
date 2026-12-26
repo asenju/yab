@@ -146,7 +146,7 @@ struct SpacesMenuCommands: Commands {
                     ForEach(Array(browser.turnOrder.enumerated()), id: \.element.id) { entry in
                         NumberedMenuButton(title: entry.element.name,
                                            action: Shortcut.numbered("sendSpace", entry.offset + 1)) {
-                            browser.moveTabs(browser.chosen, to: entry.element.id)
+                            browser.sendTabs(browser.chosen, to: entry.element.id)
                         }
                         // From a Blank Window, its own space too: out of the window into it.
                         .disabled((entry.element.id == browser.spaceID && !browser.blank) || entry.element.id == Space.mailID || !canMove)

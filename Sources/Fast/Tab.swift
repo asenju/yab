@@ -1481,6 +1481,8 @@ final class Tab: ObservableObject, Identifiable, Relaying {
     }
     /// One of those rows picked, for the picture.
     @ObservationIgnored var onImageAct: ((Tab, ImageAct, URL, Bool) -> Void)?
+    /// Copy Link to Highlight picked in the page's menu (HighlightLink).
+    @ObservationIgnored var onHighlightLink: ((Tab) -> Void)?
     @ObservationIgnored var onCapturePage: ((Tab) -> Void)?
     /// A picture's words put on the pasteboard from its menu.
     @ObservationIgnored var onPictureCopied: ((Tab) -> Void)?
@@ -2442,6 +2444,10 @@ final class Tab: ObservableObject, Identifiable, Relaying {
             web.onPrivateLink = { [weak self] url in
                 (self?.delegate as? Browser)?.newPrivateWindow(opening: url)
             }
+        }
+        web.onHighlightLink = { [weak self] in
+            guard let self, HighlightLink.offered(on: self), let copy = self.onHighlightLink else { return nil }
+            return { copy(self) }
         }
         web.onHideAt = { [weak self] point in
             guard let self else { return }
@@ -4465,6 +4471,13 @@ final class Tab: ObservableObject, Identifiable, Relaying {
         return there.absoluteString == "about:blank" && pending == nil && address != nil
     }
 
+    /// Before a reload the person asked for themselves (Try Again, ⌘R): a
+    /// page that waits on the keychain has macOS ask once more. An agent's
+    /// or an extension's reload never brings that window up.
+    func askKeychainAgain() {
+        if failure == PageLoadFailure.needsKeychain { ChromiumSafeStorage.launch.askAgain() }
+    }
+
     /// Again from the network. A view that has lost its document is given
     /// the address back instead: there is nothing else for it to reload.
     func reload() {
@@ -5041,7 +5054,7 @@ final class PageTip {
 
     /// The page's tip as WebKit has it now, empty for none.
     private var now: String {
-        guard let page, PageTip.can else { return "" }
+        guard let page, PageTip.can, !PageBehind.shared.quiet else { return "" }
         typealias Ask = @convention(c) (AnyObject, Selector, NSView, Int, NSPoint, UnsafeMutableRawPointer?) -> Unmanaged<NSString>?
         let ask = unsafeBitCast(class_getMethodImplementation(WKWebView.self, PageTip.ask), to: Ask.self)
         let said = ask(page, PageTip.ask, page, 0, .zero, nil)?.takeUnretainedValue() as String? ?? ""

@@ -786,6 +786,7 @@ enum AgentPage {
     /// what has no middle to click.
     static let act = """
     const S = globalThis.__yab;
+    if (!ref) return { error: 'the ref is empty: give one from the snapshot, such as e12' };
     let el = S && S.refs.get(ref);
     if (!el || !el.isConnected) {
       // A list the page redraws every few seconds took the element and put

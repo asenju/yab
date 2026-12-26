@@ -1354,6 +1354,24 @@ extension Browser {
 
     // MARK: a tab to another space
 
+    /// The tab's menu, the Tabs menu, ⌃⇧1 to ⌃⇧9 and the command field, one
+    /// way: with the tab on screen among them the window goes with it, and
+    /// nothing needs saying; others are sent, and the corner says where.
+    /// `moved`: once the tabs have gone, before the window follows.
+    func sendTabs(_ picked: [Tab], to target: UUID, follow asked: Bool? = nil, moved done: () -> Void = {}) {
+        let follow = asked ?? picked.contains { $0.id == activeID }
+        let front = active
+        let there = target != spaceID && front.map { pinnedAlready($0, in: target) } ?? false
+        let moved = moveTabs(picked, to: target, say: !follow)
+        done()
+        guard follow, moved != nil || there else { return }
+        switchSpace(to: target)
+        // Separate sign-ins replace the moved tab. Follow the arrival
+        // returned by the transfer, rather than the old tab's id.
+        let arrived = moved?.tabs.first { $0.original == front?.id }?.now ?? (there ? front : nil)
+        if let arrived, tabs.contains(where: { $0 === arrived }) { select(arrived) }
+    }
+
     /// ⌃⇧1 to ⌃⇧9, the tab's menu, a tab let go over a space in the tray:
     /// the tabs picked, the other half of a pair with its half, into
     /// another space's row, after its pins if pinned and at its end if

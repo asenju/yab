@@ -11,7 +11,12 @@ enum PageLoadFailure {
         -203: "ERR_CERT_CONTAINS_ERRORS", -207: "ERR_CERT_INVALID", -324: "ERR_EMPTY_RESPONSE"
     ]
 
+    /// Chromium encrypts what it keeps with a key in the person's keychain,
+    /// and none of its pages load until macOS lets Yab read it.
+    static let needsKeychain = "Yab needs “Yab Safe Storage” from your keychain to open this page.\nTry again and choose Always Allow"
+
     static func message(domain: String, code: Int) -> String {
+        if domain == ChromiumSafeStorage.Unavailable.errorDomain { return needsKeychain }
         if domain == "net" {
             switch code {
             case -105, -137: return "Nothing answers at this address"

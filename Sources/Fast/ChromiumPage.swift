@@ -816,7 +816,9 @@ final class ChromiumPage: YabTextCheckingView, PageHandle, PageAudioControl {
         swipe.invalidate()
         documentTurn &+= 1
         invalidateOriginalPDFPresence()
-        if remoteID == nil, let url { navigate(to: URLRequest(url: url)) }
+        // A page whose helper never started has no address of its own yet:
+        // the one it was sent to is what there is to load again.
+        if remoteID == nil, let target = helperWasLost ? url ?? scriptTarget : scriptTarget ?? url { navigate(to: URLRequest(url: target)) }
         else { command("tab.reload", ["fromOrigin": .bool(fromOrigin)]) }
     }
     func refreshEngineSwitchScripts() {
@@ -979,7 +981,10 @@ final class ChromiumPage: YabTextCheckingView, PageHandle, PageAudioControl {
         var info: [String: Any] = [:]
         if let name { info["netErrorName"] = name }
         if let target = failing.flatMap(URL.init(string:)) ?? url { info[NSURLErrorFailingURLErrorKey] = target }
-        let reported = code.map { NSError(domain: "net", code: $0, userInfo: info) as Error } ?? error
+        // Without its key the helper only goes away or doesn't answer: the
+        // page says what it waits for.
+        let reported = code.map { NSError(domain: "net", code: $0, userInfo: info) as Error }
+            ?? ChromiumSafeStorage.launch.unavailable ?? error
         events?.page(self, navigation: .failed(navigation, reported, provisional: false))
     }
     func receive(_ event: YabCoreEvent) {
@@ -2286,6 +2291,14 @@ final class ChromiumPage: YabTextCheckingView, PageHandle, PageAudioControl {
         if hoverAdmitted { pointer("mouseLeave", event) }
         hoverLeft()
         receiveTooltip("")
+    }
+    /// Yab went behind another app. The tracking area says nothing then, so
+    /// the page kept its hover, and the tooltip and link with it. A press
+    /// still held keeps the page's own hover: its drag goes on.
+    func appLeft() {
+        guard !pointerLocked else { return }
+        if NSEvent.pressedMouseButtons == 0, let event = PageBehind.exit(of: self) { leavePointer(with: event) }
+        else { hoverLeft(); receiveTooltip("") }
     }
     /// The window may deliver a move to its first responder without the
     /// tracking owner receiving it (an extension's separate panel does).

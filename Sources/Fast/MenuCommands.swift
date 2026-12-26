@@ -28,7 +28,7 @@ enum MenuCommands {
         .newSpace, .switchSpace, .moveToSpace, .renameSpace, .deleteSpace,
         .moveToFolder, .moveOutOfFolder, .renameFolder, .newFolderInside, .ungroupFolder, .newLiveFolder,
         .pasteAndGo, .muteSite, .unmuteSite, .translatePage, .showOriginalPage, .fillForm,
-        .copyPageMarkdown, .savePageMarkdown, .captureFullPage, .keepPeek, .splitPeek,
+        .copyPageMarkdown, .copyHighlightLink, .savePageMarkdown, .captureFullPage, .keepPeek, .splitPeek,
         .highlightSelection, .highlights,
         .showChat, .hideChat, .takeOverAgent, .stopAgent, .muteCall, .unmuteCall, .joinMeeting,
         .inspectElement, .measurePage, .hideRulers,
@@ -245,6 +245,8 @@ enum MenuCommands {
         add(.copyPageMarkdown, "Copy Page as Markdown", ["copy page markdown", "copy page text"], symbol: "yab.copyframe.doc", when: page) {
             $0.copyWholePageForCommand(save: false)
         }
+        add(.copyHighlightLink, HighlightLink.title, ["copy link with highlight", "link to highlight", "link to selected text", "link to selection"],
+            symbol: "link", when: { $0.canCopyHighlightLink }) { $0.copyHighlightLink() }
         add(.savePageMarkdown, "Save Page as Markdown", ["save page", "save page as", "export page markdown"],
             symbol: "yab.doc.dl", when: { page($0) && !$0.privateBrowsing }) { $0.copyWholePageForCommand(save: true) }
         add(.captureFullPage, "Capture Full Page", ["full page screenshot", "capture whole page"], symbol: "capture.screen", when: page) {

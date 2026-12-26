@@ -434,7 +434,7 @@ final class ChromiumHiddenPage {
     /// moving from about:blank, which takes it to another renderer.
     init(core: YabCoreClient, profile: String, url: String = "about:blank") async throws {
         self.core = core
-        tab = try await core.createTab(profile: profile, url: url)
+        tab = try await ChromiumProcess.shared.openHidden(profile: profile, url: url, core: core)
         _ = try await core.request("tab.visible", params: ["tab": .string(tab), "visible": .bool(false)])
         _ = try await core.request("scripts.install", params: ["tab": .string(tab), "scripts": .array([]), "relays": .object([:])])
     }

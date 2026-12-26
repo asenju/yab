@@ -3136,6 +3136,8 @@ struct SpaceName: View {
             }
             .frame(width: SideBar.mark, height: SideBar.mark)
             Text(space.name).lineLimit(1)
+                .contentShape(Rectangle())
+                .onTapGesture { tapped(name: true) }
         }
         .font(.system(size: titleSize, weight: .semibold))
         .foregroundStyle(Palette.muted(on: tone))
@@ -3159,19 +3161,20 @@ struct SpaceName: View {
         }
         .contentShape(RoundedRectangle(cornerRadius: SideBar.radius, style: .continuous))
         .onHover { hovering = live && $0 }
-        .onTapGesture { tapped() }
+        .onTapGesture { tapped(name: false) }
         .steadyMenu(actions: true) {
             if let browser { SpaceMenu(browser: browser, space: space) }
         }
     }
 
-    /// Folded or back at once; a second click soon after puts it as it was
-    /// and names the space, as Finder's double-click does.
-    private func tapped() {
+    /// Folded or back at once; a second click on the name soon after puts it
+    /// as it was and names the space, as Finder's double-click does. Beside
+    /// the name a click only folds.
+    private func tapped(name: Bool) {
         guard let browser else { return }
         let now = ProcessInfo.processInfo.systemUptime
-        let second = lastTap.map { now - $0 < NSEvent.doubleClickInterval } ?? false
-        lastTap = second ? nil : now
+        let second = name && lastTap.map { now - $0 < NSEvent.doubleClickInterval } ?? false
+        lastTap = second || !name ? nil : now
         if folds { folders.toggleSpace() }
         if second {
             SpaceAsk.name(space, browser: browser) { browser.renameSpace(space.id, to: $0) }
@@ -3809,50 +3812,51 @@ struct SideRow: View {
         let _ = ColumnKit.rowBodies += 1
         let _ = SpacePager.touched(pager: !closes)
         HStack(spacing: SideBar.markGap) {
+            // The mark stays where it is while the tab is renamed.
+            HStack(spacing: 0) {
+                if glyph == .icons || tab.instantState != nil {
+                    keyed {
+                        if tab.isBlank {
+                            // Nowhere yet, so no site's mark, but still something
+                            // in the mark's place, so a new tab's title lines up
+                            // with every other one's.
+                            // A private one's is the mask, in the globe's place.
+                            Symbol(tab.shy ? "incognito" : "globe", size: 11)
+                                .foregroundStyle(color)
+                                .frame(width: SideBar.mark, height: SideBar.mark)
+                        } else {
+                            // Its number while ⌘ is held, as a pin's (KeyNumbers).
+                            PinNumber(browser: browser, tab: tab, size: SideBar.mark * 12 / 16, tint: color) {
+                                Mark(icon: tab.displayIcon, letter: tab.monogram, size: SideBar.mark)
+                            }
+                            .frame(width: SideBar.mark, height: SideBar.mark)
+                        }
+                    }
+                } else if tab.offer?.parked == true || (tab.asks.first?.parked == true && !tab.wantsScreen) || tab.handoff != nil || tab.camera != .none || tab.microphone != .none {
+                    keyed { EmptyView() }
+                } else {
+                    LooseCount(tab: tab)
+                }
+                // A stable slot collapses with the title. The glyph is
+                // revealed through its left edge, as in the reference,
+                // rather than fading at full width over moving text.
+                SideSpeaker(tab: tab)
+                    .frame(width: SideSpeaker.room, alignment: .trailing)
+                    .offset(x: SideSpeaker.fit.shift)
+                    .opacity(sounding ? 1 : 0)
+                    .scaleEffect(x: sounding ? 1 : 0, y: 1, anchor: .leading)
+                    .frame(width: sounding ? SideSpeaker.room : 0, alignment: .leading)
+                    .clipped()
+                    .allowsHitTesting(sounding)
+                    .accessibilityHidden(!sounding)
+            }
+            // Six points to the title: with the glyph's own bearing,
+            // the reference has eight visible points after the mark.
+            .padding(.trailing, SideSpeaker.fit.title - SideBar.markGap)
             if editing {
                 TabAddressField(browser: browser, tab: tab.id)
                     .frame(height: titleSize + 4)
             } else {
-                HStack(spacing: 0) {
-                    if glyph == .icons || tab.instantState != nil {
-                        keyed {
-                            if tab.isBlank {
-                                // Nowhere yet, so no site's mark, but still something
-                                // in the mark's place, so a new tab's title lines up
-                                // with every other one's.
-                                // A private one's is the mask, in the globe's place.
-                                Symbol(tab.shy ? "incognito" : "globe", size: 11)
-                                    .foregroundStyle(color)
-                                    .frame(width: SideBar.mark, height: SideBar.mark)
-                            } else {
-                                // Its number while ⌘ is held, as a pin's (KeyNumbers).
-                                PinNumber(browser: browser, tab: tab, size: SideBar.mark * 12 / 16, tint: color) {
-                                    Mark(icon: tab.displayIcon, letter: tab.monogram, size: SideBar.mark)
-                                }
-                                .frame(width: SideBar.mark, height: SideBar.mark)
-                            }
-                        }
-                    } else if tab.offer?.parked == true || (tab.asks.first?.parked == true && !tab.wantsScreen) || tab.handoff != nil || tab.camera != .none || tab.microphone != .none {
-                        keyed { EmptyView() }
-                    } else {
-                        LooseCount(tab: tab)
-                    }
-                    // A stable slot collapses with the title. The glyph is
-                    // revealed through its left edge, as in the reference,
-                    // rather than fading at full width over moving text.
-                    SideSpeaker(tab: tab)
-                        .frame(width: SideSpeaker.room, alignment: .trailing)
-                        .offset(x: SideSpeaker.fit.shift)
-                        .opacity(sounding ? 1 : 0)
-                        .scaleEffect(x: sounding ? 1 : 0, y: 1, anchor: .leading)
-                        .frame(width: sounding ? SideSpeaker.room : 0, alignment: .leading)
-                        .clipped()
-                        .allowsHitTesting(sounding)
-                        .accessibilityHidden(!sounding)
-                }
-                // Six points to the title: with the glyph's own bearing,
-                // the reference has eight visible points after the mark.
-                .padding(.trailing, SideSpeaker.fit.title - SideBar.markGap)
                 // Among tabs that keep everything; a private window's are
                 // all private, said once at its foot.
                 if tab.shy, browser.windowPurpose == .normal, !(glyph == .icons && tab.isBlank) {

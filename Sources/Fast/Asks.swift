@@ -1292,7 +1292,8 @@ struct AskLayer: View {
             let width = given ?? AskCard.width(tab.asks.first)
             let margin: CGFloat = 12
             func at(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x, y: y) }
-            guard let frame = sky.place(tab.id), frame.width > 0 else {
+            // A column put away still says where its rows were.
+            guard !(browser.prefs.sidebar && browser.prefs.sideShut), let frame = sky.place(tab.id), frame.width > 0 else {
                 let x = page.midX - width / 2, y = page.minY + margin
                 return Spot(x: x, y: y, growth: at(page.midX, y))
             }
@@ -1325,6 +1326,15 @@ struct AskPlace: Equatable {
     var width: CGFloat
     var growth: CGPoint
     var page: CGRect
+
+    /// The top of a card this tall. One hanging from a tab low in the column
+    /// moves up as far as it takes to end inside the page, never past the
+    /// page's own top.
+    func top(height: CGFloat) -> CGFloat {
+        if centered { return y - height / 2 }
+        let margin: CGFloat = 12
+        return max(min(y, page.maxY - margin - height), min(y, page.minY + margin))
+    }
 }
 
 /// Where the page in front's card stands when it hangs from its tab, in
@@ -1539,7 +1549,7 @@ final class AskView: NSView {
         let size = card.host.intrinsicContentSize
         let m = Self.margin
         let place = card.place
-        let top = place.centered ? place.y - size.height / 2 : place.y - m
+        let top = place.top(height: size.height - 2 * m) - m
         let frame = up(CGRect(x: place.x - m, y: top, width: size.width, height: size.height)).integral
         // The card itself, inside the room round it for its shadow.
         report(place.centered ? nil : CGRect(x: place.x, y: top + m, width: size.width - 2 * m, height: size.height - 2 * m))

@@ -80,17 +80,7 @@ import YabCoreClient
             // extension its window with window.close() or windows.remove.
             // A Small Window is outside browser.tabs, so the ordinary tab
             // close route cannot remove its shell.
-            page.onDocumentClosed = { [weak tab, weak browser] in
-                guard let tab, !tab.gone else { return }
-                FileHandle.standardError.write(Data("yab: popup window \(id) document closed\n".utf8))
-                if let link = LinkWindow.all.first(where: { $0.tab === tab }) { link.close() }
-                else if let made = ChromiumExtensionWindow.showing(tab) { made.close() }
-                else if let browser {
-                    // It may have been kept in the row while signing in.
-                    if browser.tabs.contains(where: { $0 === tab }) { browser.close(tab) }
-                    else { browser.closeElsewhere(tab) }
-                }
-            }
+            closeWindow(of: tab, id: id, page: page, browser: browser)
             page.adoptRemote(id)
             if identityProvider, let caller = anchor.builtPage as? ChromiumPage {
                 ChromiumPopupHost.shared.preserveIdentityCaller(caller, provider: tab)
@@ -123,6 +113,17 @@ import YabCoreClient
                 return tab
             }
         }
+        // A page a small window's page opens is a small window beside it, as
+        // on WebKit (Browser.page(_:open:)). In the row it came up behind,
+        // in another window, unsaid.
+        if let opener, !anchor.bench, LinkWindow.all.contains(where: { $0.tab === opener }),
+           staysBeside(event.params, press: (opener.builtPage as? ChromiumPage)?.lastPress) {
+            browser.outside.append(tab)
+            closeWindow(of: tab, id: id, page: page, browser: browser)
+            page.adoptRemote(id)
+            LinkWindow.present(tab, for: browser)
+            return tab
+        }
         if browser.spaceID == space {
             if let index = extensionIndex(event.params, count: browser.tabs.count) {
                 browser.insertPagePopup(tab, at: index)
@@ -151,6 +152,31 @@ import YabCoreClient
             browser.editing = false
         }
         return tab
+    }
+
+    /// A window outside the row goes with its document. Closed by the page,
+    /// it is not in browser.tabs for the ordinary close to find.
+    private static func closeWindow(of tab: Tab, id: String, page: ChromiumPage, browser: Browser) {
+        page.onDocumentClosed = { [weak tab, weak browser] in
+            guard let tab, !tab.gone else { return }
+            FileHandle.standardError.write(Data("yab: popup window \(id) document closed\n".utf8))
+            if let link = LinkWindow.all.first(where: { $0.tab === tab }) { link.close() }
+            else if let made = ChromiumExtensionWindow.showing(tab) { made.close() }
+            else if let browser {
+                // It may have been kept in the row while signing in.
+                if browser.tabs.contains(where: { $0 === tab }) { browser.close(tab) }
+                else { browser.closeElsewhere(tab) }
+            }
+        }
+    }
+
+    /// Whether what a small window's page opens stays with it: not a new tab
+    /// you asked for (⌘-click, a middle click), which goes to the row.
+    static func staysBeside(_ params: [String: JSONValue], press: (flags: NSEvent.ModifierFlags, button: Int, at: TimeInterval)?) -> Bool {
+        guard params["creationPurpose"] == .string("popup") else { return false }
+        let press = press.flatMap { ProcessInfo.processInfo.systemUptime - $0.at < 1 ? $0 : nil }
+        let asked = params["foreground"] == .bool(false) || press.map { $0.flags.contains(.command) || Browser.middleClick($0.button) } == true
+        return Browser.smallWindowOpensBeside(sized: false, modified: asked ? false : nil, menu: nil)
     }
 
     /// This native receipt is emitted only for Chromium's original WebAuthFlow.

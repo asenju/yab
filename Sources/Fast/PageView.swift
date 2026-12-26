@@ -206,6 +206,7 @@ final class PageView: QuietWebView, NSTextContent {
         defer {
             Self.dress(menu)
             linkRowsHere(menu)
+            highlightHere(menu)
             Self.menuWatch?(menu)
         }
         if let (user, linked) = onAppleCodeContext?() {
@@ -437,6 +438,28 @@ final class PageView: QuietWebView, NSTextContent {
         }
     }
 
+    /// Copies a link to the words selected here. Nil where the page has no
+    /// address to share, or is private.
+    var onHighlightLink: (() -> (() -> Void)?)?
+
+    /// Copy Link to Highlight under Copy, for words selected in the page:
+    /// a field's menu has Paste, and its words are not the page's. A newer
+    /// macOS has a row of WebKit's own for the same, which gives way: the two
+    /// stood one under the other, and only ours is on Chromium tabs too.
+    func highlightHere(_ menu: NSMenu) {
+        let row = { (id: String) in menu.items.first { $0.identifier?.rawValue == id } }
+        guard let copy = row("WKMenuItemIdentifierCopy"), copy.isEnabled, row("WKMenuItemIdentifierSearchWeb") != nil,
+              row("WKMenuItemIdentifierPaste") == nil, row(HighlightLink.id) == nil, onHighlightLink?() != nil else { return }
+        let item = NSMenuItem(title: HighlightLink.title, action: #selector(copyHighlightLink(_:)), keyEquivalent: "")
+        item.target = self
+        item.identifier = NSUserInterfaceItemIdentifier(HighlightLink.id)
+        MenuMark.put(Self.marks[HighlightLink.id], on: item)
+        menu.insertItem(item, at: menu.index(of: copy) + 1)
+        if let same = row("WKMenuItemIdentifierCopyLinkWithHighlight") { menu.removeItem(same) }
+    }
+
+    @objc private func copyHighlightLink(_ item: NSMenuItem) { onHighlightLink?()?() }
+
     /// The page's contextmenu event's link for this press, as Open Link in
     /// New Tab reads it, or nil when none was heard for it.
     private var currentContextLink: URL? {
@@ -490,6 +513,7 @@ final class PageView: QuietWebView, NSTextContent {
         "WKMenuItemIdentifierCopyImage": "yab.copyframe.image",
         "WKMenuItemIdentifierRevealImage": "visual.intelligence",
         "WKMenuItemIdentifierCopySubject": "sticker",
+        "YabCopyLinkToHighlight": "link",
         "YabCopyText": "yab.copyframe.text",
         "YabAskAboutImage": "yab.chat.spark",
         "WKMenuItemIdentifierOpenMediaInNewWindow": "yab.video.out",

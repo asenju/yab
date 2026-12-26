@@ -575,7 +575,10 @@ final class Folders: ObservableObject {
     private func work(again: Bool = true) {
         guard let browser else { return }
         settle(browser)
-        let tasks = Folders.tasks(in: browser.tabs, rowed: true)
+        // The agents' row is only in the column: across the top their tabs
+        // have their folders, or nothing would stand for them.
+        let rowed = browser.prefs.sidebar
+        let tasks = Folders.tasks(in: browser.tabs, rowed: rowed)
         let yours = Folders.nests(in: browser.tabs)
         // Empty ones: this space's, less any a tab has since gone into.
         var empty = emptyBySpace[browser.spaceID] ?? []
@@ -649,7 +652,7 @@ final class Folders: ObservableObject {
         // The tabs the agents' row stands for (AgentRow): out of sight as
         // a folded space's kept are, the one on screen and one asking too,
         // since the row is that tab then.
-        if AgentRow.on {
+        if rowed, AgentRow.on {
             for tab in browser.tabs where placed[tab.id] == nil && AgentRow.holds(tab) && tucking.insert(tab.id).inserted { hidden += 1 }
         }
         tucked = hidden

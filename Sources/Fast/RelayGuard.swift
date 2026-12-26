@@ -14,7 +14,7 @@ import WebKit
 // - Acting for the site you're on, a share of the screen, a card or a
 //   password to keep, the site's badge: the main frame, or a frame of the
 //   same site as the page on top, and nothing else. A share of the screen
-//   also from another site's frame the page lets capture it, as Chrome
+//   also from another site's frame the page lets capture it, as a Chromium browser
 //   lets it (shareFrame): a call embedded in the page, Daily's on cal.com.
 // - Serving one place: that origin only. The Web Store's button, Meet's
 //   switches, this Mac's own servers for Developer Mode, yab:// pages.
@@ -98,7 +98,7 @@ enum RelayGuard {
 
     /// A frame that may ask for the screen: the page's own, or another
     /// site's that the page lets capture it, <iframe allow="display-capture">,
-    /// as Chrome lets it. `capture` is the engine's word on that, which the
+    /// as a Chromium browser lets it. `capture` is the engine's word on that, which the
     /// share bridge reads in Yab's world and writes over anything the page
     /// said (share-bridge.js); WebKit has no way to say, so there it is
     /// false. A frame with no host, an opaque or a data: one, or one on a

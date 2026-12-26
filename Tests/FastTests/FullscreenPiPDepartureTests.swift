@@ -178,6 +178,8 @@ struct FullscreenPiPDepartureTests {
     @Test(arguments: [FullscreenPiPDeparture.Mode.window, .player, .moving])
     func fullscreenNeverStartsAutomaticPiP(_ mode: FullscreenPiPDeparture.Mode) async throws {
         try requireWorld()
+        // The word that Yab went behind outlives this test (PageBehind).
+        defer { NotificationCenter.default.post(name: NSApplication.didBecomeActiveNotification, object: NSApplication.shared) }
         let f = Fixture(); defer { f.close() }
         let tab = try await f.page("fullscreen-stays")
         f.browser.activeID = tab.id
@@ -271,6 +273,8 @@ struct FullscreenPiPDepartureTests {
     @Test(arguments: ["visible", "other-window", "transition", "closed"])
     func appNotificationsDoNotMistakeAnUnprovenSourceForADeparture(_ state: String) async throws {
         try requireWorld()
+        // The word that Yab went behind outlives this test (PageBehind).
+        defer { NotificationCenter.default.post(name: NSApplication.didBecomeActiveNotification, object: NSApplication.shared) }
         let f = Fixture(); defer { f.close() }
         let tab = try await f.page("app-unproven-\(state)")
         f.browser.activeID = tab.id

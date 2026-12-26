@@ -315,7 +315,7 @@ final class BrowserWindows: ObservableObject {
     }
 
     /// A new window's size, where nothing else gives it one.
-    static let freshSize = CGSize(width: 1080, height: 730)
+    nonisolated static let freshSize = CGSize(width: 1080, height: 730)
 
     /// `space`: the one it opens in, as the Dock's menu asks; otherwise
     /// the space of the window it was asked from. `blank`: a Blank Window
@@ -394,6 +394,13 @@ final class BrowserWindows: ObservableObject {
         sourceFullscreen && !restoring && !placed && purpose == .normal
     }
 
+    /// A private window is as large as the window it was asked from, unless
+    /// that one fills its screen.
+    nonisolated static func size(purpose: BrowserWindowPurpose, source: CGSize?, filling: Bool) -> CGSize {
+        guard purpose == .privateOnly, !filling, let source else { return freshSize }
+        return source
+    }
+
     /// `near`: the window it was asked from, the one in front if none.
     @discardableResult
     private func open(id: UUID, restoring: Bool, frame placed: NSRect? = nil, near: NSWindow? = nil, purpose: BrowserWindowPurpose = .normal) -> Browser {
@@ -408,7 +415,9 @@ final class BrowserWindows: ObservableObject {
             screens: NSScreen.screens.map { ($0.frame, $0.visibleFrame) },
             fallback: (NSScreen.main ?? NSScreen.screens.first)?.frame ?? .zero,
             taken: entries.values.map { CGPoint(x: $0.window.frame.minX, y: $0.window.frame.maxY) },
-            open: max(entries.count - 1, 0), size: Self.freshSize)
+            open: max(entries.count - 1, 0),
+            size: Self.size(purpose: purpose, source: entries.values.contains { $0.window === source } ? source?.frame.size : nil,
+                            filling: source.map { $0.styleMask.contains(.fullScreen) || $0.isZoomed } ?? false))
         let window = BrowserWindow(contentRect: frame,
                               styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
                               backing: .buffered, defer: false)

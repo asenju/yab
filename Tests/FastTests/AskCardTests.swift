@@ -88,4 +88,20 @@ struct AskCardTests {
         #expect(AskMark.initials("sam@2labs.test") == "S2")
         #expect(AskMark.tint("Lucas Vocos") == AskMark.tint("Lucas Vocos"))
     }
+
+    /// #1413: a card at a row low in the column ends inside the page; one
+    /// that fits stays level with its tab.
+    @Test func aCardAtALowRowMovesUpIntoThePage() {
+        let page = CGRect(x: 240, y: 8, width: 650, height: 1115)
+        func top(_ y: CGFloat, height: CGFloat, centered: Bool = false) -> CGFloat {
+            AskPlace(centered: centered, veiled: false, x: 252, y: y, width: 320, growth: .zero, page: page).top(height: height)
+        }
+        #expect(top(1047, height: 104) == page.maxY - 12 - 104)
+        #expect(top(400, height: 104) == 400)
+        // Under the strip it hangs 8 from the page's top, and stays there.
+        #expect(top(16, height: 104) == 16)
+        // Taller than the page: its top is kept in reach.
+        #expect(top(600, height: 2000) == page.minY + 12)
+        #expect(top(500, height: 100, centered: true) == 450)
+    }
 }

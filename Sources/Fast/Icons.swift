@@ -1353,7 +1353,8 @@ final class IconRelay: NSObject, PageScriptReceiving {
 
     func receive(_ message: PageScriptMessage) {
         guard message.frame.isMain else { return }
-        MainActor.assumeIsolated {
+        // Crash #5238: assumeIsolated faulted in executor lookup here.
+        AppKitMainThread.sync {
             guard let tab else { return }
             if let snapshot = message.body as? [String: String],
                let title = snapshot["title"], let icon = snapshot["icon"] {

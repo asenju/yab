@@ -86,7 +86,7 @@ final class TabletWorkspaceUITests: XCTestCase {
         try picture("ipad-site-blocker-off")
         blocker.tap()
         XCTAssertTrue(wait { (blocker.value as? String) == "On" })
-        // An iPad asks for desktop sites, as Safari does; the switch asks for this one's mobile site.
+        // An iPad asks for desktop sites, as the system browser does; the switch asks for this one's mobile site.
         let desktop = app.buttons["site.desktop.toggle"]
         XCTAssertEqual(desktop.value as? String, "On")
         desktop.tap()

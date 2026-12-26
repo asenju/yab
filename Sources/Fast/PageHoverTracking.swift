@@ -51,7 +51,17 @@ enum PageHoverTracking {
         weak var page: NSView?
         weak var target: NSObject?
         private var inside = false
-        init(page: NSView, target: NSObject) { self.page = page; self.target = target; super.init() }
+        init(page: NSView, target: NSObject) {
+            self.page = page; self.target = target
+            super.init()
+            NotificationCenter.default.addObserver(self, selector: #selector(appLeft), name: NSApplication.didResignActiveNotification, object: nil)
+        }
+        /// Yab went behind another app: no exit comes for that.
+        @objc private func appLeft() {
+            guard inside, NSEvent.pressedMouseButtons == 0, let page, let exit = PageBehind.exit(of: page) else { return }
+            inside = false
+            send(#selector(NSResponder.mouseExited(with:)), exit)
+        }
         required init?(coder: NSCoder) { nil }
 
         private func send(_ selector: Selector, _ event: NSEvent) {
@@ -64,10 +74,7 @@ enum PageHoverTracking {
             // WebKit translates NSEvent.mouseExited into a mouse move. An
             // overlay is still inside the page's rectangle, so give that
             // logical leave a point outside it or WebKit can re-enter :hover.
-            let outside = page.convert(NSPoint(x: page.bounds.minX - 1, y: page.bounds.minY - 1), to: nil)
-            return NSEvent.enterExitEvent(with: .mouseExited, location: outside,
-                modifierFlags: event.modifierFlags, timestamp: event.timestamp, windowNumber: event.windowNumber,
-                context: nil, eventNumber: 0, trackingNumber: 0, userData: nil)
+            return PageBehind.exit(of: page, flags: event.modifierFlags, at: event.timestamp)
         }
         private func admit(_ event: NSEvent) -> Bool {
             // Agent input intentionally works in its owned offscreen page.

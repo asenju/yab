@@ -348,6 +348,8 @@ final class Links: NSObject, NSApplicationDelegate {
             FieldWheel.start()
             // No menu wider than its everyday words (MenuWidth).
             MenuWidth.start()
+            // A page's hover ends when another app comes to the front.
+            PageBehind.start()
             // Send Feedback's key in Settings and Yab's other windows.
             FeedbackSheet.listen()
             // A debug build: every stop of 50 ms, into its journal.

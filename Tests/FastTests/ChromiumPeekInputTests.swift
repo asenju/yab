@@ -52,4 +52,27 @@ struct ChromiumPeekInputTests {
             }
         }
     }
+
+    /// #1245: DevTools' "Open in new tab" is a tab of the window's; the
+    /// frontend's own page never goes there.
+    @Test func devToolsOpensItsLinksAsTabsOfTheWindow() throws {
+        _ = NSApplication.shared
+        let window = UUID(), browser = Browser(windowID: window), events = ChromiumDevEvents()
+        let tab = Tab(shy: true), page = ChromiumPage(tab: tab)
+        events.browser = browser
+        page.events = events
+        page.isDevToolsFrontend = true
+        defer {
+            page.retire(call: false, pictureInPicture: false); tab.close()
+            for tab in browser.tabs { tab.close() }
+            try? FileManager.default.removeItem(at: Store.file("session-window-\(window.uuidString).json"))
+        }
+        let before = browser.tabs.count
+        page.receiveOpenLink(["url": .string("http://127.0.0.1:9/image.png"), "foreground": .bool(true), "gesture": .bool(true)])
+        #expect(browser.tabs.count == before + 1)
+        #expect(browser.tabs.last?.address?.absoluteString == "http://127.0.0.1:9/image.png")
+        #expect(tab.address?.host() != "127.0.0.1")
+        page.receiveOpenLink(["url": .string("devtools://devtools/bundled/x.html"), "foreground": .bool(true)])
+        #expect(browser.tabs.count == before + 1)
+    }
 }

@@ -94,7 +94,7 @@ final class PageMenuTests: XCTestCase {
         XCTAssertTrue(app.pageIsDesktop)
     }
 
-    /// As Safari on iPad: desktop sites unless a site is asked for as a mobile one.
+    /// As the system browser on iPad: desktop sites unless a site is asked for as a mobile one.
     func testAnIPadAsksForDesktopSitesUnlessTold() throws {
         let settings = SiteSettings(defaults: nil, prefersDesktop: true)
         XCTAssertTrue(settings.desktop("google.com", isPrivate: false))

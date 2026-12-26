@@ -37,7 +37,7 @@ struct RelayGuardTests {
     @Test func anotherSitesFrameMayAskForTheScreenWhenThePageLetsIt() {
         #expect(RelayGuard.shareFrame(main: false, scheme: "https", host: "cal.daily.co", top: Self.calVideo, capture: true))
         #expect(RelayGuard.shareFrame(main: false, scheme: "http", host: "127.0.0.1", top: URL(string: "http://localhost:8732/")!, capture: true))
-        // Without the page's word, as Chrome refuses it too.
+        // Without the page's word, as a Chromium browser refuses it too.
         #expect(!RelayGuard.shareFrame(main: false, scheme: "https", host: "cal.daily.co", top: Self.calVideo, capture: false))
     }
 

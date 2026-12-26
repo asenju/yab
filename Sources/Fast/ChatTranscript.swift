@@ -431,7 +431,7 @@ private struct ChatTurn: View, Equatable {
                 KnowPage.show(in: browser, section: url.fragment)
                 return .handled
             }
-            return MailChat.follow(url, in: browser) ? .handled : .systemAction
+            return MailChat.follow(url, in: browser) || browser.openFromAnswer(url) ? .handled : .systemAction
         })
     }
 
@@ -626,6 +626,7 @@ private struct ChatTurn: View, Equatable {
                         .transition(still || !arriving || grow ? .identity : ChatArrival.message)
                 } else if writing == nil, !working, !failed, messages.isEmpty, !fallen.isEmpty {
                     ChatWords(text: fallen, streaming: false, bubbles: true)
+                        .environment(\.openURL, openAnswerURL)
                         .padding(.bottom, 2) // design: what follows the answer stands 8 under it
                         .onPreferenceChange(ChatWords.Rendered.self) { renderedWords = $0 }
                 }
@@ -2840,5 +2841,18 @@ struct Glint: NSViewRepresentable {
             if anchor != nil { pass.beginTime = StepBeat.begin(band, anchor: anchor) }
             band.add(pass, forKey: "glint")
         }
+    }
+}
+
+extension Browser {
+    /// A site named in a chat's answer, in a tab of this window's: behind
+    /// with ⌘, as any link. Given to macOS it came back as another app's
+    /// link, in a small window, or went to another browser.
+    func openFromAnswer(_ url: URL) -> Bool {
+        guard ["http", "https"].contains(url.scheme?.lowercased() ?? "") else { return false }
+        let front = Browser.beside(NSApp.currentEvent) ?? true, source = active
+        let opened = open(url, foreground: front, from: source)
+        if !front { sayBehind(opened, url, from: source) }
+        return true
     }
 }

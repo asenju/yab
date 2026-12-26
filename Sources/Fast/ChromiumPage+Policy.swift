@@ -150,6 +150,12 @@ extension ChromiumPage {
     /// Yab's route for those is the same question with its flags.
     func receiveOpenLink(_ p: [String: JSONValue]) {
         guard let url = p["url"]?.string.flatMap(URL.init(string:)), let events else { return }
+        // DevTools' own "Open in new tab": the frontend is no tab of the
+        // window's, and going there itself would lose DevTools.
+        if isDevToolsFrontend {
+            (events as? ChromiumDevEvents)?.openTab(url, foreground: p["foreground"] != .bool(false))
+            return
+        }
         let press = lastPress.flatMap { ProcessInfo.processInfo.systemUptime - $0.at < 2 ? $0 : nil }
         var flags = press?.flags ?? [.command]
         // CEF's disposition describes a window/tab, not a physical Shift

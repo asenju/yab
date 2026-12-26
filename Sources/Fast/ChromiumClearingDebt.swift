@@ -14,6 +14,10 @@ enum ChromiumClearingDebt {
     /// Sign Out everywhere: the whole sign-in's cookies and site data.
     nonisolated static let everything = "*"
 
+    /// The cache alone, the cookies and site data being gone. No host is
+    /// ever this, so nothing is held back from being carried for it.
+    nonisolated static let cache = "#cache"
+
     /// Chromium profile to the sites owed there.
     static var owed: [String: [String]] {
         get { Store.settings.dictionary(forKey: key) as? [String: [String]] ?? [:] }
@@ -27,6 +31,11 @@ enum ChromiumClearingDebt {
         let profile = ChromiumPersistentProfiles.profile(store: store, placement: Space.firstID)
         owed = adding(site, profile: profile, to: owed)
         DebugLog.note("chromium-clear", ["owed": site == everything ? "everything" : "site"])
+    }
+
+    static func oweCache(profile: String) {
+        owed = adding(cache, profile: profile, to: owed)
+        DebugLog.note("chromium-clear", ["owed": "cache"])
     }
 
     nonisolated static func adding(_ site: String, profile: String, to owed: [String: [String]]) -> [String: [String]] {
@@ -73,6 +82,8 @@ enum ChromiumClearingDebt {
                 let done: Bool
                 if site == everything {
                     done = await ChromiumSiteData.clear([.cookies, .cache], in: [store])
+                } else if site == cache {
+                    done = await ChromiumSiteData.clear([.cache], in: [store])
                 } else {
                     done = await ChromiumSiteData.forget(site: site, store: store)
                 }

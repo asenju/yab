@@ -45,7 +45,15 @@ enum ChromiumSiteData {
             guard let profile = profile(of: store) else { continue }
             do {
                 if Store.testing, failsForTesting { throw YabCoreError.remote("failing for the test") }
-                try await removing(kinds, profile: profile, store: store)
+                if kinds.contains(.cookies), kinds.contains(.cache) {
+                    try await dataThenCache(profile: profile) {
+                        try await removing(kinds.subtracting([.cache]), profile: profile, store: store)
+                    } cache: {
+                        try await removing([.cache], profile: profile, store: store)
+                    }
+                } else {
+                    try await removing(kinds, profile: profile, store: store)
+                }
             }
             catch {
                 whole = false
@@ -54,6 +62,18 @@ enum ChromiumSiteData {
             }
         }
         return whole
+    }
+
+    /// Two removals, each owed by itself: cookies and site data that are
+    /// gone are never cleared again for a cache that wasn't, which would
+    /// take a newer sign-in with them. Throws when the data stayed.
+    static func dataThenCache(profile: String, data: @MainActor () async throws -> Void,
+                              cache: @MainActor () async throws -> Void) async throws {
+        try await data()
+        do { try await cache() } catch {
+            DebugLog.note("chromium-forget-cache", ["error": String(describing: error)])
+            ChromiumClearingDebt.oweCache(profile: profile)
+        }
     }
 
     /// One site, its subdomains included: cookies, storage, service workers
@@ -65,15 +85,18 @@ enum ChromiumSiteData {
         guard let profile = profile(of: store) else { return true }
         do {
             if Store.testing, failsForTesting { throw YabCoreError.remote("failing for the test") }
-            try await withSettings(profile: profile, store: store, page: "content/all") { core, tab in
-                try await finish(core, tab: tab, script: forgetScript(site))
-                // Chrome's site list can leave a cookie partitioned under the
-                // site by another (an embed's): those go by name too, and a
-                // second read of the jar proves none is left.
-                let gone = try await core.request("site.cookies.clear", params: ["tab": .string(tab), "site": .string(site)])
-                if let left = gone["left"].number, left > 0 { throw YabCoreError.remote("Chromium kept \(Int(left)) cookies of the site") }
+            try await dataThenCache(profile: profile) {
+                try await withSettings(profile: profile, store: store, page: "content/all") { core, tab in
+                    try await finish(core, tab: tab, script: forgetScript(site))
+                    // Chrome's site list can leave a cookie partitioned under the
+                    // site by another (an embed's): those go by name too, and a
+                    // second read of the jar proves none is left.
+                    let gone = try await core.request("site.cookies.clear", params: ["tab": .string(tab), "site": .string(site)])
+                    if let left = gone["left"].number, left > 0 { throw YabCoreError.remote("Chromium kept \(Int(left)) cookies of the site") }
+                }
+            } cache: {
+                try await removing([.cache], profile: profile, store: store)
             }
-            try await removing([.cache], profile: profile, store: store)
             return true
         } catch {
             DebugLog.note("chromium-forget", ["error": String(describing: error)])

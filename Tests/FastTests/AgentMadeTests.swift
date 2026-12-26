@@ -119,6 +119,8 @@ struct AgentMadeTests {
         #expect(AgentClip.fragment("https://a.com/p#:~:text=old", quote: "new") == "https://a.com/p#:~:text=new")
         let long = "The team that leaves room for ambition ships the things nobody planned for this year"
         #expect(AgentClip.fragment("https://a.com/p", quote: long) == "https://a.com/p#:~:text=The%20team%20that%20leaves,planned%20for%20this%20year")
+        // Two blocks are found by where they begin and end, however short.
+        #expect(AgentClip.fragment("https://a.com/p", quote: "Notes\n\nRoom for ambition") == "https://a.com/p#:~:text=Notes,Room%20for%20ambition")
         let clip = try AgentClip.make(text: nil, url: "https://a.com/p", title: "P", quote: "Room for ambition", file: nil, what: nil, folder: nil)
         #expect(clip.url == "https://a.com/p#:~:text=Room%20for%20ambition")
         #expect(clip.what == "Link to the paragraph")

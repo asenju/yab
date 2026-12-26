@@ -2600,36 +2600,37 @@ private struct TabPill: View, Equatable {
 
     private var titled: some View {
         HStack(spacing: 6) {
+            // The mark stays where it is while the tab is renamed.
+            if glyph == .icons {
+                // 6 points to the title, one of them kept clear.
+                keyed(Self.markSide, room: 5, worded: worded) {
+                    if tab.isBlank {
+                        // Nowhere yet, so no site's mark, but still something
+                        // in the mark's place, so a new tab's title lines up
+                        // with every other one's.
+                        // A private one's is the mask, in the globe's place.
+                        Symbol(tab.shy ? "incognito" : "globe", size: 11)
+                            .foregroundStyle(color)
+                            .frame(width: Self.markSide, height: Self.markSide)
+                    } else {
+                        // Its number while ⌘ is held, as a pin's (KeyNumbers).
+                        PinNumber(browser: browser, tab: tab, size: Self.markSide * 12 / 16, tint: color) {
+                            Mark(icon: tab.displayIcon, letter: tab.monogram, size: Self.markSide, corner: Self.markCorner)
+                        }
+                        .frame(width: Self.markSide, height: Self.markSide)
+                    }
+                }
+            } else if tab.offer?.parked == true || (tab.asks.first?.parked == true && !(worded && tab.wantsScreen)) || tab.handoff != nil || tab.camera != .none || tab.microphone != .none {
+                // Tabs without marks still get the key, the bubble and
+                // the dot, in front of the name.
+                keyed(15, room: 5, worded: worded) { EmptyView() }
+            } else {
+                LooseCount(tab: tab)
+            }
             if editing {
                 TabAddressField(browser: browser, tab: tab.id)
                     .frame(height: 16)
             } else {
-                if glyph == .icons {
-                    // 6 points to the title, one of them kept clear.
-                    keyed(Self.markSide, room: 5, worded: worded) {
-                        if tab.isBlank {
-                            // Nowhere yet, so no site's mark, but still something
-                            // in the mark's place, so a new tab's title lines up
-                            // with every other one's.
-                            // A private one's is the mask, in the globe's place.
-                            Symbol(tab.shy ? "incognito" : "globe", size: 11)
-                                .foregroundStyle(color)
-                                .frame(width: Self.markSide, height: Self.markSide)
-                        } else {
-                            // Its number while ⌘ is held, as a pin's (KeyNumbers).
-                            PinNumber(browser: browser, tab: tab, size: Self.markSide * 12 / 16, tint: color) {
-                                Mark(icon: tab.displayIcon, letter: tab.monogram, size: Self.markSide, corner: Self.markCorner)
-                            }
-                            .frame(width: Self.markSide, height: Self.markSide)
-                        }
-                    }
-                } else if tab.offer?.parked == true || (tab.asks.first?.parked == true && !(worded && tab.wantsScreen)) || tab.handoff != nil || tab.camera != .none || tab.microphone != .none {
-                    // Tabs without marks still get the key, the bubble and
-                    // the dot, in front of the name.
-                    keyed(15, room: 5, worded: worded) { EmptyView() }
-                } else {
-                    LooseCount(tab: tab)
-                }
                 if tab.shy, browser.windowPurpose == .normal, !(glyph == .icons && tab.isBlank) {
                     // Quiet, and only on the tabs that keep nothing, among
                     // ones that keep everything: a private window's are all
@@ -2679,9 +2680,9 @@ private struct TabPill: View, Equatable {
             if hangs { PanelAnchor(box: anchor).frame(width: 15, height: 16).allowsHitTesting(false) }
         }
         // The mark as far in from the tab's start as from its top and
-        // bottom, as the cross's square is from its end; letters and the
-        // field keep their 11.
-        .padding(.leading, glyph == .icons && !editing ? Self.markInset : 11)
+        // bottom, as the cross's square is from its end; letters keep
+        // their 11.
+        .padding(.leading, glyph == .icons ? Self.markInset : 11)
         .padding(.trailing, editing ? 11 : 7)
         .padding(.vertical, Density.current.tabPad)
         .frame(width: span, alignment: .leading)
@@ -3006,17 +3007,7 @@ struct SpaceSend: View {
             let was = Browser.pretendHand
             Browser.pretendHand = hand
             browser.columnCurve = Browser.folderLeaves
-            let front = browser.active
-            let there = front.map { browser.pinnedAlready($0, in: target) } ?? false
-            let moved = browser.moveTabs(tabs, to: target, say: !follow)
-            Browser.pretendHand = was
-            if follow, moved != nil || there {
-                browser.switchSpace(to: target)
-                // Separate sign-ins replace the moved tab. Follow the arrival
-                // returned by the transfer, rather than the old tab's id.
-                let arrived = moved?.tabs.first { $0.original == front?.id }?.now ?? (there ? front : nil)
-                if let arrived, browser.tabs.contains(where: { $0 === arrived }) { browser.select(arrived) }
-            }
+            browser.sendTabs(tabs, to: target, follow: follow) { Browser.pretendHand = was }
         }
     }
 

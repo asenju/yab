@@ -220,6 +220,25 @@ struct ChromiumContextMenuTests {
         #expect(long[0]?.title.count ?? 0 < 45)
     }
 
+    /// Feedback 3378, 3344: Chrome's and Arc's Copy Link to Highlight.
+    @Test func selectedWordsOfAPageAreLinkedToUnderCopy() throws {
+        func rows(_ fields: [String: JSONValue], highlight: Bool = true) throws -> [ChromiumMenuRow?] {
+            ChromiumMenuRow.rows(for: try context(fields), searchName: "Kagi", canGoBack: false, canGoForward: false,
+                                 askable: true, highlight: highlight)
+        }
+        let words: [String: JSONValue] = ["selection": .string("room for ambition"), "chrome": .array([.number(50150)]),
+                                          "devToolsFrontend": .bool(false)]
+        let menu = try rows(words)
+        let copy = try #require(menu.firstIndex { $0?.id == "WKMenuItemIdentifierCopy" })
+        #expect(menu[copy + 1]?.title == "Copy Link to Highlight")
+        #expect(menu[copy + 1]?.action == .highlightLink)
+        // A private page's, one with no web address, a field's own words, DevTools: none.
+        #expect(!ids(try rows(words, highlight: false)).contains(HighlightLink.id))
+        #expect(!ids(try rows(words.merging(["editable": .bool(true)]) { $1 })).contains(HighlightLink.id))
+        #expect(!ids(try rows(words.merging(["devToolsFrontend": .bool(true)]) { $1 })).contains(HighlightLink.id))
+        #expect(!ids(try rows(["devToolsFrontend": .bool(false)])).contains(HighlightLink.id))
+    }
+
     @Test func editableFieldOffersSuggestionsAndOnlyOfferedEditCommands() throws {
         let c = try context(["editable": .bool(true), "misspelled": .string("teh"),
                              "suggestions": .array([.string("the"), .string("tech")]),

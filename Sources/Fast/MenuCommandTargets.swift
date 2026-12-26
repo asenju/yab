@@ -94,7 +94,7 @@ extension MenuCommands {
                     add(.moveToSpace, id, "Move \(tabsWord(browser)) to \(space.name)",
                         ["move tab to space \(space.name)", "move tabs to space \(space.name)"],
                         symbol: "square.2.layers.3d", key: Shortcut.numbered("sendSpace", index + 1)) {
-                        $0.moveTabs($0.chosen, to: space.id)
+                        $0.sendTabs($0.chosen, to: space.id)
                     }
                     if let nest = browser.folderHere {
                         add(.moveFolder, "space:" + id + ":" + nest.id.uuidString,
