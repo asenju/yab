@@ -23,6 +23,10 @@ struct GlassKnockTests {
         let now = CACurrentMediaTime() + 1
         #expect(Knock.due(at: now))
         #expect(!Knock.due(at: now + Knock.apart / 2))
-        #expect(Knock.due(at: now + Knock.apart))
+        // Subtracting a large uptime can round the interval below 0.35.
+        // Check the adjacent instants on either side of the boundary.
+        let boundary = now + Knock.apart
+        #expect(!Knock.due(at: boundary.nextDown))
+        #expect(Knock.due(at: boundary.nextUp))
     }
 }
