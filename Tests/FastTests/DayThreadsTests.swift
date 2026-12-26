@@ -262,8 +262,11 @@ struct DayThreadsTests {
         #expect(cost.onMain == 0)
         #expect(cost.passes == 33)
         #expect(cost.visits == 30 * 12)
-        // A day of a dozen visits: well under a frame each.
-        #expect(cost.longest < 100)
+        // The queue runs in the background. Measure its work even when
+        // other processes keep it waiting, and report elapsed time too.
+        print("diary slowest day (ms): \(cost.longestCPU) CPU, \(cost.longest) elapsed")
+        #expect(cost.longestCPU > 0)
+        #expect(cost.longestCPU < 100)
         // Grouped already: a second backfill groups only today.
         await withCheckedContinuation { done in diary.backfillThreads(days: 33) { done.resume() } }
         #expect(await diary.threadCost().passes == cost.passes + 1)

@@ -7,9 +7,9 @@ import Testing
 // with no window (PLAN-mail-superhuman.md 0.3, docs/mail.md Measuring and
 // testing): a word typed in the search, the same right after the store
 // changed beside the mail and right after new mail, the inbox's threads,
-// the Needs you list. Each is the median of
-// seven, held to the plan's budget; over it on a Mac too busy to measure is
-// a known issue, and a ceiling catches it getting worse.
+// the Needs you list. Budget the CPU cost of each synchronous operation
+// and report its elapsed time too. A known issue marks a missed budget,
+// and a ceiling catches it getting worse.
 @Suite(.serialized)
 struct MailPerfTests {
     /// 50,000 messages over five years in about 22,000 threads, as
@@ -24,22 +24,31 @@ struct MailPerfTests {
         return store
     }()
 
-    /// The median of `runs` timings of `work`, in ms.
+    /// The store is in memory and used by this suite alone. Its synchronous
+    /// work runs on the calling thread. Keep elapsed time visible even when
+    /// the OS deschedules that thread during a sample.
     func median(_ runs: Int = 7, _ work: () -> Void) -> Double {
         work()
+        var elapsed: [Double] = []
         let times = (0..<runs).map { _ -> Double in
-            let start = Date()
+            let start = DispatchTime.now().uptimeNanoseconds
+            let cpu = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
             work()
-            return Date().timeIntervalSince(start) * 1000
+            let used = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - cpu
+            elapsed.append(Double(DispatchTime.now().uptimeNanoseconds - start) / 1e6)
+            return Double(used) / 1e6
         }
-        return times.sorted()[runs / 2]
+        let median = times.sorted()[runs / 2]
+        #expect(median > 0)
+        print("Mail elapsed: \(elapsed.sorted()[runs / 2]) ms")
+        return median
     }
 
     func record(_ what: String, _ ms: Double, budget: Double, ceiling: Double) {
-        print("MailPerf \(what): \(String(format: "%.1f", ms)) ms (budget \(Int(budget)), ceiling \(Int(ceiling)))")
+        print("MailPerf \(what): \(String(format: "%.1f", ms)) ms CPU (budget \(Int(budget)), ceiling \(Int(ceiling)))")
         #expect(ms < ceiling, "\(what) took \(ms) ms, over the ceiling of \(ceiling)")
         if ms >= budget {
-            withKnownIssue("\(what) is over its budget of \(budget) ms (a busy Mac)", isIntermittent: true) {
+            withKnownIssue("\(what) is over its budget of \(budget) ms", isIntermittent: true) {
                 #expect(ms < budget)
             }
         }
@@ -80,7 +89,7 @@ struct MailPerfTests {
                                    subject: "New \(n)", date: Date(), labels: ["INBOX"], replyTo: [], text: "deck")])
             _ = store.search("d")
         }
-        print("MailPerf search \"d\" right after new mail: \(String(format: "%.1f", made)) ms (the map made again, ceiling 400)")
+        print("MailPerf search \"d\" right after new mail: \(String(format: "%.1f", made)) ms CPU (the map made again, ceiling 400)")
         #expect(made < 400)
         // The mailbox as the other tests have it.
         store.remove(messages: (1...n).map { "pn\($0)" })
