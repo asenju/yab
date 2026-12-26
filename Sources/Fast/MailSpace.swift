@@ -744,8 +744,7 @@ final class MailList: ObservableObject {
                 guard parts.count == 2, parts[0] == engine.account, let thread = store.thread(parts[1]) else { continue }
                 out.append(Kept(kind: .thread, account: engine.account, thread: thread.id, title: thread.subject.isEmpty ? "(no subject)" : thread.subject, said: ""))
             }
-            for draft in store.drafts() where !sending.contains(draft.id)
-                && !(draft.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && draft.subject.isEmpty && draft.files.allSatisfy(\.original)) {
+            for draft in store.keptDrafts(excluding: sending) {
                 // A reply's or a forward's own subject ("Re: …", "Fwd: …", or one you changed).
                 let subject = draft.thread.isEmpty || !draft.subject.isEmpty ? draft.subject : store.thread(draft.thread)?.subject ?? ""
                 out.append(Kept(kind: .draft, account: engine.account, thread: draft.thread, draft: draft.id,
