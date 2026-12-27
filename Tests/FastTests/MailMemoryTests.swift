@@ -233,6 +233,12 @@ struct MailMemoryTests {
         #expect(memory.recall("hosting invoices", after: now.addingTimeInterval(-90 * 86_400)).map(\.mail) == ["2"])
         #expect(memory.recall("hosting invoices", before: now.addingTimeInterval(-90 * 86_400)).map(\.mail) == ["1"])
         #expect(memory.recall("hosting", from: "nobody-at-all").isEmpty)
+        memory.keep([
+            message("body", "The lighthouse is open today.", subject: "Visiting"),
+            message("subject", "Meet there when the doors open today.", subject: "Lighthouse"),
+        ])
+        #expect(memory.recall("lighthouse", limit: 1).first?.mail == "subject")
+        #expect(memory.recall("lighthouse", before: now, limit: 1).first?.mail == "subject")
         let hit = try #require(memory.recall("ramen").first)
         #expect(hit.thread == "t3" && hit.subject == "Lunch" && hit.sender == "\"Anna Lindqvist\" <anna@fold.studio>")
     }

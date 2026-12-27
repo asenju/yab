@@ -534,13 +534,14 @@ public final class MailMemory: @unchecked Sendable {
             let low = (after ?? .distantPast).timeIntervalSince1970, high = (before ?? .distantFuture).timeIntervalSince1970
             let sender = from.flatMap(Self.sender)
             if from != nil, sender == nil { return [] }
+            let unfiltered = sender == nil && after == nil && before == nil
             var lists: [[Int64]] = []
             if let terms {
                 guard let words = Self.match(terms) else { return [] }
                 let filter = sender.map { _ in " AND c.id IN (SELECT rowid FROM words WHERE words MATCH ?)" } ?? ""
                 // FTS5 can return the best matches in BM25 order before joining chunks.
                 // With a sender or date range, filter first to avoid ranking discarded rows.
-                let order = sender == nil && after == nil && before == nil ? "lemmas.rank" : "bm25(lemmas)"
+                let order = unfiltered ? "lemmas.rank" : "bm25(lemmas)"
                 lists.append(int64s("""
                 SELECT c.id FROM lemmas JOIN chunks c ON c.id = lemmas.rowid
                 WHERE lemmas MATCH ? AND c.at >= ? AND c.at < ?\(filter)
@@ -548,10 +549,14 @@ public final class MailMemory: @unchecked Sendable {
                 """, [words, low, high] + (sender.map { [$0] } ?? []) + [Self.depth]))
             } else if let words = Self.match(question) {
                 let match = sender.map { "(\(words)) AND \($0)" } ?? words
+                // Ask FTS5 for ranked hits without losing the subject's double weight.
+                let order = unfiltered
+                    ? "AND words.rank MATCH 'bm25(2.0, 1.0, 1.0)' ORDER BY words.rank"
+                    : "ORDER BY bm25(words, 2.0, 1.0, 1.0)"
                 lists.append(int64s("""
                 SELECT c.id FROM words JOIN chunks c ON c.id = words.rowid
                 WHERE words MATCH ? AND c.at >= ? AND c.at < ?
-                ORDER BY bm25(words, 2.0, 1.0, 1.0) LIMIT ?
+                \(order) LIMIT ?
                 """, [match, low, high, Self.depth]))
             }
             if let vector, let kept = loaded(vector.model) {
