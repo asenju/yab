@@ -15,6 +15,24 @@ import WebKit
 struct ExtensionRulesTests {
     private static let id = "yabrulestestaaaaaaaaaaaaaaaaaaaa"
 
+    // A timer inside an idle service worker cannot keep it running.
+    // Deliver events from an extension page until the worker answers.
+    static func waitForWorker(_ context: WKWebExtensionContext, in folder: URL, seconds: Double, done: () -> Bool) async throws {
+        try "<body></body>".write(to: folder.appendingPathComponent("check.html"), atomically: true, encoding: .utf8)
+        let configuration = try #require(context.webViewConfiguration)
+        configuration.preferences.inactiveSchedulingPolicy = .none
+        let page = WKWebView(frame: NSRect(x: 0, y: 0, width: 320, height: 240), configuration: configuration)
+        page.load(URLRequest(url: context.baseURL.appendingPathComponent("check.html")))
+        defer { page.stopLoading() }
+        _ = try await FastTests.Loaded.until(seconds, every: .milliseconds(150)) {
+            if done() { return true }
+            if !page.isLoading {
+                page.evaluateJavaScript("void chrome.runtime.sendMessage('checking rules').catch(() => {})", completionHandler: nil)
+            }
+            return false
+        }
+    }
+
     /// A small ad blocker: one rule set blocking "/ad-banner.gif" images,
     /// and a worker, when given, that runs as it loads.
     private func blocker(enabled: Bool, worker: String? = nil) throws -> URL {
@@ -55,7 +73,7 @@ struct ExtensionRulesTests {
         let folder = try blocker(enabled: enabled, worker: worker)
         // With the extension shim, as Yab installs it.
         if shim { try ExtensionShims.prepare(folder, fresh: true) }
-        let controller = WKWebExtensionController(configuration: .init(identifier: UUID()))
+        let controller = worker == nil ? WKWebExtensionController(configuration: .init(identifier: UUID())) : TestExtensions.controller()
         let answers = Answers()
         controller.delegate = answers
         let context = WKWebExtensionContext(for: try await WKWebExtension(resourceBaseURL: folder))
@@ -146,6 +164,9 @@ struct ExtensionRulesTests {
     /// AdBlock's start, in small: its worker disables its rule set as it
     /// starts, before WebKit has compiled anything, then once more.
     private let disabling = """
+        chrome.runtime.onMessage.addListener((message, sender, reply) => {
+          if (message === 'checking rules') reply(true);
+        });
         const disable = async () => {
           try { await chrome.declarativeNetRequest.updateEnabledRulesets({disableRulesetIds: ['ads']}); return 'ok'; }
           catch (e) { return String(e && e.message || e); }
@@ -158,14 +179,17 @@ struct ExtensionRulesTests {
         """
 
     private func said(_ loaded: Loaded) async throws -> [String] {
-        for _ in 0..<200 where loaded.answers.said.count < 2 { try await Task.sleep(for: .milliseconds(50)) }
+        try await Self.waitForWorker(loaded.context, in: loaded.folder, seconds: 10) {
+            loaded.answers.said.count >= 2
+        }
         return loaded.answers.said
     }
 
     @Test func disablingTheRuleSetAsItStartsSucceeds() async throws {
         let loaded = try await load(enabled: true, prepared: true, worker: disabling, shim: true)
         defer { unload(loaded) }
-        #expect(try await said(loaded) == ["first ok", "second ok"])
+        let replies = try await said(loaded)
+        #expect(replies == ["first ok", "second ok"])
     }
 
     @Test func webKitAloneOnDisablingAsItStarts() async throws {
@@ -200,7 +224,9 @@ struct ExtensionRulesTests {
         try await Task.sleep(for: .milliseconds(500))
         let asked = server.paths
         #expect(done == false, "the store was still compiling while the page loaded")
-        for _ in 0..<400 where !done { try await Task.sleep(for: .milliseconds(50)) }
+        // A large compile can outlive the old 20-second wait and block the
+        // next test's first lookup on the shared store.
+        try #require(try await FastTests.Loaded.until(120, every: .milliseconds(50)) { done })
         return asked
     }
 

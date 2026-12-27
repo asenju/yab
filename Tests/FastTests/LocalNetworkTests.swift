@@ -290,10 +290,17 @@ struct LocalNetworkPageTests {
     }
 
     @MainActor @Test func aLetterCannotReachThisMac() async throws {
+        // An unloaded message would also send no requests. Check the same
+        // markup without the list first, using only loopback listeners.
+        let control = try LocalNetworkFixture(); defer { control.stop() }
+        let plain = await Self.view(listed: false); defer { plain.stopLoading() }
+        _ = plain.loadHTMLString("<img src='\(control.root)/pixel'>", baseURL: nil)
+        try #require(await Self.reached(control, "/pixel"))
         let victim = try LocalNetworkFixture(); defer { victim.stop() }
         let web = await Self.view(); defer { web.stopLoading() }
-        _ = web.loadHTMLString("<img src='\(victim.root)/pixel'><img src='http://192.168.0.1/pixel'>", baseURL: nil)
+        _ = web.loadHTMLString("<img src='\(victim.root)/pixel'>", baseURL: nil)
         #expect(!(await Self.reached(victim, "/", seconds: 3)))
+        #expect(victim.tcpConnections == 0)
     }
 
     // MARK: asked and allowed
