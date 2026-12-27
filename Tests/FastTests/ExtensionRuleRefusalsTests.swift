@@ -59,6 +59,9 @@ extension ExtensionRulesTests {
         const rule = (id, path) => ({id, priority: 1, action: {type: 'block'}, condition: {urlFilter: path, resourceTypes: ['image']}});
         const tryIt = async (f) => { try { await f(); return 'ok'; } catch (e) { return String(e && e.message || e); } };
         const step = (t) => chrome.runtime.sendNativeMessage('test', 'step ' + t);
+        chrome.runtime.onMessage.addListener((message, sender, reply) => {
+          if (message === 'checking rules') reply(true);
+        });
         const settle = () => new Promise((r) => setTimeout(r, 2500));
         (async () => {
           await new Promise((r) => setTimeout(r, 300));
@@ -69,7 +72,7 @@ extension ExtensionRulesTests {
         })().catch((e) => say(JSON.stringify({threw: String(e)})));
         """.write(to: folder.appendingPathComponent("worker.js"), atomically: true, encoding: .utf8)
         if shim { try ExtensionShims.prepare(folder, fresh: true) }
-        let controller = WKWebExtensionController(configuration: .init(identifier: UUID()))
+        let controller = TestExtensions.controller()
         let answers = RefusalAnswers(folder: folder)
         controller.delegate = answers
         let context = WKWebExtensionContext(for: try await WKWebExtension(resourceBaseURL: folder))
@@ -79,7 +82,8 @@ extension ExtensionRulesTests {
         defer { try? controller.unload(context) }
         // WebKit answers reads only after the compiles queued before them, other
         // tests' big rule sets too.
-        for _ in 0..<900 where answers.said.isEmpty { try await Task.sleep(for: .milliseconds(100)) }
+        try await Self.waitForWorker(context, in: folder, seconds: 90) { !answers.said.isEmpty }
+        #expect(answers.steps.filter { $0 == "step start" }.count == 1, "The worker restarted during the test")
         let text = try #require(answers.said.first, "errors \(context.errors.map { ($0 as NSError).localizedDescription + " \(($0 as NSError).userInfo)" }); reported \(answers.errors); steps \(answers.steps)")
         let out = try #require(try JSONSerialization.jsonObject(with: Data(text.dropFirst("rules ".count).utf8)) as? [String: Any])
         return (out, answers.errors, folder)
