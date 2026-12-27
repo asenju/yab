@@ -85,6 +85,7 @@ struct ExtensionFetchLifetimeTests {
         var installed: [(Extensions, String)] = []
         var tokens: [String] = []
         var cookie: HTTPCookie?
+        private var page: WKWebView?
         init() throws {
             try #require(Store.testing)
             _ = NSApplication.shared
@@ -94,6 +95,17 @@ struct ExtensionFetchLifetimeTests {
         func prepare() async throws {
             try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
             try FileManager.default.createDirectory(at: Extensions.folder, withIntermediateDirectories: true)
+            let configuration = WKWebViewConfiguration()
+            configuration.webExtensionController = owner.controller
+            configuration.websiteDataStore = owner.store
+            configuration.applicationNameForUserAgent = Web.userAgentName
+            configuration.preferences.inactiveSchedulingPolicy = .none
+            let view = WKWebView(frame: NSRect(x: 0, y: 0, width: 300, height: 200), configuration: configuration)
+            // Give WebKit a live tab on the controller that owns the store.
+            // With no tab it can stop answering cookie requests on load.
+            page = view
+            view.loadHTMLString("<body></body>", baseURL: nil)
+            _ = try await view.evaluateJavaScript("document.readyState")
             let cookie = try #require(HTTPCookie(properties: [.name: "lifetime", .value: "fixture",
                 .domain: LifetimeFetchSite.host, .path: "/",
                 .sameSitePolicy: HTTPCookieStringPolicy.sameSiteStrict.rawValue]))
@@ -121,6 +133,9 @@ struct ExtensionFetchLifetimeTests {
                                                          allowed: Extensions.grants(found, in: staged)))
             try #require(loaded)
             try #require(target.contexts[id]?.isLoaded == true)
+            // Wait for the existing tab to handle the controller change.
+            let tab = try #require(page)
+            _ = try await tab.evaluateJavaScript("document.readyState")
             return id
         }
         func start(_ context: WKWebExtensionContext) async throws -> String {
@@ -149,6 +164,7 @@ struct ExtensionFetchLifetimeTests {
             owner.shutDown()
             if let cookie { await Store.websites.httpCookieStore.deleteCookie(cookie) }
             try? FileManager.default.removeItem(at: root)
+            page?.stopLoading()
             site.stop()
         }
     }
