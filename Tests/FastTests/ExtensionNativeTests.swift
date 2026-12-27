@@ -194,7 +194,14 @@ struct ExtensionNativeTests {
                     #expect(read(fd, &byte, 1) == 0)
                 } else {
                     // No reader left, including the parent's child stdin.
-                    let written = write(fd, &byte, 1)
+                    // FileHandle can release the readability handler's
+                    // duplicate asynchronously after onExit.
+                    let deadline = ContinuousClock.now + .seconds(1)
+                    var written = write(fd, &byte, 1)
+                    while written == 1, ContinuousClock.now < deadline {
+                        try await Task.sleep(for: .milliseconds(10))
+                        written = write(fd, &byte, 1)
+                    }
                     let failure = errno
                     #expect(written == -1 && failure == EPIPE)
                 }

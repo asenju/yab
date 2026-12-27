@@ -5,7 +5,7 @@ import WebKit
 
 @MainActor @Suite(.serialized)
 struct SuperhumanCompatibilityTests {
-    private func page(agent: String? = nil) async throws -> WKWebView {
+    private func page(agent: String? = nil, store: WKWebsiteDataStore = .nonPersistent()) async throws -> WKWebView {
         _ = NSApplication.shared
         let tab = Tab()
         defer { tab.close() }
@@ -17,7 +17,7 @@ struct SuperhumanCompatibilityTests {
         #expect(!ordinary.contains { sources.contains($0.source) })
         try #require(compatibility.count == 2, "Mail needs its browser identity and real FileSystem implementation")
         let configuration = WKWebViewConfiguration()
-        configuration.websiteDataStore = .nonPersistent()
+        configuration.websiteDataStore = store
         compatibility.forEach(configuration.userContentController.addUserScript)
         let web = WKWebView(frame: .zero, configuration: configuration)
         web.customUserAgent = agent ?? SiteAgent.agent(for: URL(string: "https://mail.superhuman.com/"))
@@ -64,7 +64,33 @@ struct SuperhumanCompatibilityTests {
     }
 
     @Test func fileSystemWritesReadsResolvesAndRefusesAnotherOrigin() async throws {
-        let web = try await page()
+        // The legacy API uses the origin private file system. Give it
+        // a disk-backed store of its own and release it after the view.
+        let identifier = UUID()
+        do {
+            try await checkFileSystem(in: WKWebsiteDataStore(forIdentifier: identifier))
+        } catch {
+            try? await removeStore(identifier)
+            throw error
+        }
+        try await removeStore(identifier)
+    }
+
+    private func removeStore(_ identifier: UUID) async throws {
+        // WebKit's network process can outlive the view.
+        let removed = try await Loaded.until(5, every: .milliseconds(100)) {
+            do {
+                try await WKWebsiteDataStore.remove(forIdentifier: identifier)
+                return true
+            } catch {
+                return !(await WKWebsiteDataStore.allDataStoreIdentifiers).contains(identifier)
+            }
+        }
+        try #require(removed)
+    }
+
+    private func checkFileSystem(in store: WKWebsiteDataStore) async throws {
+        let web = try await page(store: store)
         let result = try await web.callAsyncJavaScript("""
         const call = f => new Promise((ok, no) => f(ok, no));
         const fs = await call((ok, no) => webkitRequestFileSystem(PERSISTENT, 1024, ok, no));
