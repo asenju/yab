@@ -377,4 +377,12 @@ struct StoppedPageReplyTests {
         #expect(StuckWatch.notices[world.tab.id] == nil)
         print("STOPPED_REPLY validOwner location=\(location) noticeConsumed=true")
     }
+
+    @Test func aLateFaviconRetryCannotRebuildAClosedTab() throws {
+        let world = World(); defer { world.close() }
+        world.tab.close()
+        try #require(world.tab.gone && world.tab.builtPage == nil)
+        Favicons(keepsPages: false).fetch(for: world.tab, tries: 1)
+        #expect(world.tab.builtPage == nil)
+    }
 }
