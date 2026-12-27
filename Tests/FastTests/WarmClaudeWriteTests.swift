@@ -26,6 +26,8 @@ struct WarmClaudeWriteTests {
             sleep 0.7
             IFS= read -r _line
             printf '{"type":"result","result":"ok"}\\n'
+            # Stay alive for the next request, as the streaming helper does.
+            IFS= read -r _next
             """)
         let room = "agent/test-warm-write-" + UUID().uuidString
         let roomURL = Store.file(room)
@@ -51,6 +53,16 @@ struct WarmClaudeWriteTests {
 
         #expect(answer == "ok")
         #expect(maxLag < 0.35, "Main thread stalled for \(maxLag)s while writing to WarmClaude stdin")
+    }
+
+    // A running child can still be waiting for the writer's first chunk.
+    private func waitForFirstWrite(_ warm: WarmClaude, after count: Int) async throws {
+        let deadline = ContinuousClock.now + .seconds(3)
+        while ConsentAudit.snapshot()["provider.helper-message", default: 0] == count, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        try #require(warm.running)
+        try #require(ConsentAudit.snapshot()["provider.helper-message", default: 0] == count + 1)
     }
 
     @Test func turningAIOffCancelsBlockedWriteAndPreventsTailDisclosure() async throws {
@@ -87,13 +99,7 @@ struct WarmClaudeWriteTests {
             await warm.ask(payload, within: 5, admission: admission)
         }
 
-        let deadline = Date().addingTimeInterval(3)
-        while !warm.running, Date() < deadline {
-            try await Task.sleep(nanoseconds: 10_000_000)
-        }
-        #expect(warm.running)
-        // Give the initial nonblocking write chunk a moment to fill the pipe buffer.
-        try await Task.sleep(nanoseconds: 80_000_000)
+        try await waitForFirstWrite(warm, after: auditBefore)
 
         let before = ProcessInfo.processInfo.systemUptime
         AIUse.set(.off, in: fixture.settings)
@@ -141,12 +147,7 @@ struct WarmClaudeWriteTests {
             await warm.ask(payload, within: 5)
         }
 
-        let deadline = Date().addingTimeInterval(3)
-        while !warm.running, Date() < deadline {
-            try await Task.sleep(nanoseconds: 10_000_000)
-        }
-        #expect(warm.running)
-        try await Task.sleep(nanoseconds: 80_000_000)
+        try await waitForFirstWrite(warm, after: auditBefore)
 
         let before = ProcessInfo.processInfo.systemUptime
         AIUse.set(.off, in: fixture.settings)
