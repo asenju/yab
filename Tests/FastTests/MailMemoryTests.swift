@@ -327,6 +327,10 @@ struct MailMemoryTests {
         let ask = { (question: String) in memory.recall(question, terms: MailLemmas.question(question).map { (word: $0, weight: 2) }).map(\.mail) }
         #expect(ask("інтернет") == ["uk1"])
         #expect(ask("реєстрації") == ["uk2"])
+        // The more heavily weighted word must win with and without a date filter.
+        let terms = [(word: "інтернет", weight: 1), (word: "домен", weight: 4)]
+        #expect(memory.recall("", terms: terms, limit: 1).map(\.mail) == ["uk2"])
+        #expect(memory.recall("", terms: terms, before: now, limit: 1).map(\.mail) == ["uk2"])
         #expect(ask("Lisbon").isEmpty)
         #expect(memory.recall("", terms: [(word: "домен", weight: 2)], from: "nobody-at-all").isEmpty)
         #expect(memory.recall("", terms: [(word: "домен", weight: 2)], from: "anna").map(\.mail) == ["uk2"])
@@ -728,12 +732,18 @@ struct MailPerfRecallTests {
         let index = Date().timeIntervalSince(cold) * 1000
         // The question's own words through Apple's model, where this Mac has it.
         var reading = 0.0
-        if AppleEmbedder.shared.wordModel() != nil {
+        if let model = AppleEmbedder.shared.wordModel() {
             _ = MailMemory.question("коли спливає сайт", embedder: AppleEmbedder.shared)
             cold = Date()
-            _ = MailMemory.question("коли спливає сайт", embedder: AppleEmbedder.shared)
+            let read = MailMemory.question("коли спливає сайт", embedder: AppleEmbedder.shared)
             reading = Date().timeIntervalSince(cold) * 1000
             AppleEmbedder.shared.rest()
+            // Installed assets can still fail to load. A failed read is not a timing sample.
+            let expected = read.words.filter(MailLemmas.known).count
+            #expect(read.alone?.model == model)
+            #expect(expected > 0 && read.alone?.vectors.count == expected)
+        } else {
+            print("perf: Cyrillic model unavailable, search timing only")
         }
         print("perf: first Cyrillic question \(Int(load * 1000)) ms (100,000 words' vectors read in), then median \(String(format: "%.1f", median)) ms, max \(String(format: "%.1f", times.last!)) ms; words nearest \(String(format: "%.1f", nearest)) ms, the index \(String(format: "%.1f", index)) ms, the question read by Apple's model \(String(format: "%.1f", reading)) ms")
         // The budget is a release build's; a debug one on a Mac as busy as

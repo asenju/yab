@@ -538,10 +538,13 @@ public final class MailMemory: @unchecked Sendable {
             if let terms {
                 guard let words = Self.match(terms) else { return [] }
                 let filter = sender.map { _ in " AND c.id IN (SELECT rowid FROM words WHERE words MATCH ?)" } ?? ""
+                // FTS5 can return the best matches in BM25 order before joining chunks.
+                // With a sender or date range, filter first to avoid ranking discarded rows.
+                let order = sender == nil && after == nil && before == nil ? "lemmas.rank" : "bm25(lemmas)"
                 lists.append(int64s("""
                 SELECT c.id FROM lemmas JOIN chunks c ON c.id = lemmas.rowid
                 WHERE lemmas MATCH ? AND c.at >= ? AND c.at < ?\(filter)
-                ORDER BY bm25(lemmas) LIMIT ?
+                ORDER BY \(order) LIMIT ?
                 """, [words, low, high] + (sender.map { [$0] } ?? []) + [Self.depth]))
             } else if let words = Self.match(question) {
                 let match = sender.map { "(\(words)) AND \($0)" } ?? words
