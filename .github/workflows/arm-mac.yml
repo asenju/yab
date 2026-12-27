@@ -1,0 +1,48 @@
+name: Apple silicon tests (advisory)
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: arm-mac-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  YAB_SIGN_IDENTITY: "-"
+
+jobs:
+  # Keep native arm64 coverage here, including the updater and engine selection.
+  # The whole suite, advisory. On a clean Mac its swift-testing half stalls
+  # after about 170 of 4,300 tests (measured twice on 2026-11-14, with and
+  # without a display), so it runs only on main, never blocks a merge, and
+  # stops at 60 minutes. Make it required once it finishes.
+  full-suite:
+    name: Full swift test (advisory)
+    runs-on: macos-26
+    timeout-minutes: 60
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/cache@v4
+        with:
+          path: .build
+          key: spm-test-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Package.swift', 'Package.resolved') }}-${{ github.sha }}
+          restore-keys: |
+            spm-test-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Package.swift', 'Package.resolved') }}-
+      - name: All tests
+        shell: bash -o pipefail {0}
+        run: swift test 2>&1 | tee swift-test.log
+      - name: Keep the log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: full-swift-test-log
+          path: swift-test.log
+          retention-days: 14
+          if-no-files-found: ignore

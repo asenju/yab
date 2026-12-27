@@ -6,7 +6,7 @@
 #   runs this with a read-only GITHUB_TOKEN and no repository secrets, so the
 #   pull request's own code (build.sh, tests, Package.swift) can run here
 #   without reaching anything of ours.
-# - Every job runs on GitHub-hosted Macs (`macos-26-intel`, `macos-26`).
+# - Every job runs on GitHub-hosted Macs (`macos-26-intel`).
 #   Never `self-hosted` or a farm label: a fork's code would then run on the
 #   maintainers' Macs, next to their keychains and signed-in profiles. The
 #   maintainers' farm stays outside GitHub entirely; nothing in .github may
@@ -21,6 +21,8 @@
 # Third-party actions: none. First-party actions are pinned to a major tag;
 # pin them to a commit SHA if the repository's policy requires it.
 
+# The advisory Apple silicon suite runs in arm-mac.yml. A runner allocation
+# failure can fail a whole workflow before continue-on-error takes effect.
 name: CI
 
 on:
@@ -168,39 +170,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: swift-test-log
-          path: swift-test.log
-          retention-days: 14
-          if-no-files-found: ignore
-
-  # Keep native arm64 coverage here, including the updater and engine selection.
-  # The whole suite, advisory. On a clean Mac its swift-testing half stalls
-  # after about 170 of 4,300 tests (measured twice on 2026-11-14, with and
-  # without a display), so it runs only on main, never blocks a merge, and
-  # stops at 60 minutes. Make it required once it finishes.
-  full-suite:
-    name: Full swift test (advisory)
-    if: github.event_name == 'push'
-    runs-on: macos-26
-    timeout-minutes: 60
-    continue-on-error: true
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          persist-credentials: false
-      - uses: actions/cache@v4
-        with:
-          path: .build
-          key: spm-test-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Package.swift', 'Package.resolved') }}-${{ github.sha }}
-          restore-keys: |
-            spm-test-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Package.swift', 'Package.resolved') }}-
-      - name: All tests
-        shell: bash -o pipefail {0}
-        run: swift test 2>&1 | tee swift-test.log
-      - name: Keep the log
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: full-swift-test-log
           path: swift-test.log
           retention-days: 14
           if-no-files-found: ignore
