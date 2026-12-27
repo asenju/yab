@@ -6,7 +6,7 @@
 #   runs this with a read-only GITHUB_TOKEN and no repository secrets, so the
 #   pull request's own code (build.sh, tests, Package.swift) can run here
 #   without reaching anything of ours.
-# - Every job runs on GitHub-hosted runners (`macos-26`, `ubuntu-latest`).
+# - Every job runs on GitHub-hosted Macs (`macos-26-intel`, `macos-26`).
 #   Never `self-hosted` or a farm label: a fork's code would then run on the
 #   maintainers' Macs, next to their keychains and signed-in profiles. The
 #   maintainers' farm stays outside GitHub entirely; nothing in .github may
@@ -41,7 +41,7 @@ env:
 jobs:
   checks:
     name: Parse and design checks
-    runs-on: macos-26
+    runs-on: macos-26-intel
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v6
@@ -79,8 +79,8 @@ jobs:
 
   build:
     name: Build Yab Dev
-    runs-on: macos-26
-    timeout-minutes: 60
+    runs-on: macos-26-intel
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v6
         with:
@@ -106,8 +106,8 @@ jobs:
 
   test:
     name: Swift tests
-    runs-on: macos-26
-    timeout-minutes: 60
+    runs-on: macos-26-intel
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v6
         with:
@@ -119,9 +119,10 @@ jobs:
           key: spm-test-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Package.swift', 'Package.resolved') }}-${{ github.sha }}
           restore-keys: |
             spm-test-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Package.swift', 'Package.resolved') }}-
+      # Limit compiler concurrency on the hosted Intel Mac.
       # The mail engine first: it builds without the app and fails fast.
       - name: MailCore tests
-        run: swift test --filter MailCoreTests
+        run: swift test --jobs 3 --filter MailCoreTests
       # Select committed changes using the public helper shipped by the export.
       # Selector errors must not masquerade as successful empty coverage.
       - name: Suites for the changed files
@@ -151,7 +152,7 @@ jobs:
             echo "::warning::No focused suite mapping; this step supplies no targeted proof. The advisory full suite runs only on main, not pull requests."
             exit 0
           fi
-          swift test --filter "$filter" 2>&1 | tee swift-test.log
+          swift test --jobs 3 --filter "$filter" 2>&1 | tee swift-test.log
           # Nonempty is only a minimum; retain the log for actual per-suite review.
           python3 "$selector" --verify-log swift-test.log
       - name: Keep the log
@@ -163,6 +164,7 @@ jobs:
           retention-days: 14
           if-no-files-found: ignore
 
+  # Keep native arm64 coverage here, including the updater and engine selection.
   # The whole suite, advisory. On a clean Mac its swift-testing half stalls
   # after about 170 of 4,300 tests (measured twice on 2026-11-14, with and
   # without a display), so it runs only on main, never blocks a merge, and
