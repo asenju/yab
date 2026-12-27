@@ -108,6 +108,7 @@ struct SelectionVisualTests {
         let host = NSHostingView(rootView: canvas)
         host.frame = NSRect(x: 0, y: 0, width: 620, height: 340)
         let window = NSWindow(contentRect: host.frame, styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
         window.contentView = host
         defer { window.contentView = nil; window.close() }
         window.appearance = NSAppearance(named: .darkAqua)
