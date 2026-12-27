@@ -57,6 +57,9 @@ struct ExtensionRuleUpdatesTests {
         try """
         const d = chrome.declarativeNetRequest, say = (t) => chrome.runtime.sendNativeMessage('test', 'rules ' + t);
         const step = (t) => chrome.runtime.sendNativeMessage('test', 'step ' + t).catch(() => {});
+        chrome.runtime.onMessage.addListener((message, sender, reply) => {
+          if (message === 'still compiling?') reply(true);
+        });
         say('start');
         const rule = (id, path) => ({id, priority: 1, action: {type: 'block'}, condition: {urlFilter: path, resourceTypes: ['image']}});
         const timed = async (f) => { const t = Date.now(); try { await f(); return {ms: Date.now() - t}; } catch (e) { return {ms: Date.now() - t, error: String(e && e.message || e)}; } };
@@ -88,6 +91,12 @@ struct ExtensionRuleUpdatesTests {
         })().catch((e) => say(JSON.stringify({threw: String(e)})));
         """.write(to: folder.appendingPathComponent("worker.js"), atomically: true, encoding: .utf8)
         if shim { try ExtensionShims.prepare(folder, fresh: true) }
+        // WebKit can retire an idle worker after 30 seconds even while a rule
+        // change is pending. Send it events from an open extension page.
+        try """
+        setInterval(() => chrome.runtime.sendMessage('still compiling?').catch(() => {}), 5000);
+        """.write(to: folder.appendingPathComponent("ping.js"), atomically: true, encoding: .utf8)
+        try "<script src='ping.js'></script>".write(to: folder.appendingPathComponent("rules.html"), atomically: true, encoding: .utf8)
         let controller = TestExtensions.controller()
         let answers = Answers()
         controller.delegate = answers
@@ -97,10 +106,17 @@ struct ExtensionRuleUpdatesTests {
         answers.start = Date()
         try controller.load(context)
         defer { try? controller.unload(context) }
+        let configuration = try #require(context.webViewConfiguration)
+        configuration.preferences.inactiveSchedulingPolicy = .none
+        let page = PageView(frame: .zero, configuration: configuration)
+        Bench.shared.keepSharing(page)
+        defer { Bench.shared.doneSharing(page, of: nil) }
+        page.load(URLRequest(url: context.baseURL.appendingPathComponent("rules.html")))
         // WebKit alone compiles 60,000 rules before it answers: 12 s on an
         // idle Mac with macOS 27, past a minute beside a build.
         let came = try await Loaded.until(300, every: .milliseconds(100)) { answers.said.contains(where: { $0 != "rules start" }) }
         if !came, !last { return nil }
+        #expect(answers.said.filter { $0 == "rules start" }.count == 1, "The worker restarted during the test")
         let text = try #require(answers.said.first(where: { $0 != "rules start" }),
                                 "shim \(shim): said \(answers.said); heard \(answers.heard); errors \(context.errors.map { ($0 as NSError).localizedDescription + " \(($0 as NSError).userInfo)" })")
         return try #require(try JSONSerialization.jsonObject(with: Data(text.dropFirst("rules ".count).utf8)) as? [String: Any])
