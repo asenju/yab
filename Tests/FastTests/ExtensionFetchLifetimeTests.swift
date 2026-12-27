@@ -204,6 +204,8 @@ struct ExtensionFetchLifetimeTests {
             for (target, id) in installed { target.setEnabled(id, false) }
             for (target, id) in installed { target.remove(id) }
             owner.shutDown()
+            // Let the tab handle the controller change before asking WebKit to delete the cookie.
+            _ = try? await page?.evaluateJavaScript("document.readyState")
             if let cookie { await Store.websites.httpCookieStore.deleteCookie(cookie) }
             try? FileManager.default.removeItem(at: root)
             page?.stopLoading()
