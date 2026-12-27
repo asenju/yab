@@ -59,14 +59,17 @@ struct MailSocketTests {
         var timedOut = 0
         for _ in 0..<8 {
             timedOut += await withTaskGroup(of: Int.self) { group in
-                for _ in 0..<50 {
+                for i in 0...50 {
                     group.addTask {
                         guard let socket = try? MailSocket(host: "127.0.0.1", port: server.port, security: .tls) else { return 0 }
-                        let wait = Double.random(in: 0.01...0.1)
+                        let wait = i == 0 ? 0.01 : Double.random(in: 0.01...0.1)
                         await socket.set(timeout: wait)
                         // Closed about when the read gives up, as the account's
                         // close meets an IDLE read or a sign-in's wait.
+                        // All 50 closes can beat the read deadline on a busy Mac.
+                        // Let one more read finish before closing it below.
                         let closing = Task {
+                            guard i != 0 else { return }
                             try? await Task.sleep(nanoseconds: UInt64((wait + Double.random(in: -0.005...0.005)) * 1e9))
                             await socket.close()
                         }

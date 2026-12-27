@@ -121,10 +121,16 @@ jobs:
           key: spm-test-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Package.swift', 'Package.resolved') }}-${{ github.sha }}
           restore-keys: |
             spm-test-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Package.swift', 'Package.resolved') }}-
+      # A checkout gives unchanged files new modification times. Reuse the
+      # previous build's times only for matching content and permissions.
+      - name: Restore unchanged source timestamps
+        run: python3 scripts/runs/build_cache.py prepare-sources .build/test-inputs.json
       # Limit compiler concurrency on the hosted Intel Mac.
       # The mail engine first: it builds without the app and fails fast.
       - name: MailCore tests
         run: swift test --jobs 3 --filter MailCoreTests
+      - name: Record source timestamps for the next build
+        run: python3 scripts/runs/build_cache.py record-sources .build/test-inputs.json
       # Select committed changes using the public helper shipped by the export.
       # Selector errors must not masquerade as successful empty coverage.
       - name: Suites for the changed files
