@@ -513,6 +513,14 @@ final class ChromiumExtensions: ObservableObject {
         _ = try await request("extension.checkUpdates")
     }
 
+    /// Restart the installed package in place. Toggling it off then on could
+    /// leave it disabled if the second request failed.
+    func reloadPackage(_ id: String) async throws {
+        guard try await request("extension.reload", params: ["extension": .string(id)]) == .bool(true) else {
+            throw YabCoreError.remote("The extension could not be reloaded")
+        }
+    }
+
     func installFromStore(_ id: String) async throws -> Item {
         guard !ApplePasswordExtensionRoute.intercept(id) else { throw CancellationError() }
         let data = try await ChromiumExtensionPackages.fetch(id)
@@ -522,8 +530,13 @@ final class ChromiumExtensions: ObservableObject {
     func request(_ method: String, params: [String: JSONValue] = [:], connectedTo expected: YabCoreClient? = nil) async throws -> JSONValue {
         guard !privateMode else { throw YabCoreError.remote("Extension management is unavailable in private profiles") }
         guard ["extension.list", "extension.review", "extension.load", "extension.setEnabled", "extension.access", "extension.incognito", "extension.userScripts", "extension.command", "extension.remove",
-               "extension.installCrx", "extension.checkUpdates"].contains(method) else {
+               "extension.installCrx", "extension.checkUpdates", "extension.reload"].contains(method) else {
             throw YabCoreError.remote("Unknown extension operation")
+        }
+        if method == "extension.reload" {
+            guard let id = params["extension"]?.string, Self.validID(id), !ApplePasswordExtensionRoute.matches(id) else {
+                throw YabCoreError.remote("A Chrome extension ID is required")
+            }
         }
         if method == "extension.review" {
             guard let manifest = params["manifest"]?.string, manifest.utf8.count <= 1_000_000,
@@ -573,7 +586,25 @@ final class ChromiumExtensions: ObservableObject {
             let created = try await core.request("extension.open", params: ["profile": .string(profile)])
             guard let tab = created["tab"].string else { throw YabCoreError.protocolViolation("Missing management tab") }
             do {
-                _ = try await core.waitForDocument(tab: tab, profile: profile, url: "chrome://extensions/")
+                let document = try await core.waitForDocument(tab: tab, profile: profile, url: "chrome://extensions/")
+                if method == "extension.reload", let id = params["extension"]?.string {
+                    // Recheck in the same management document immediately before
+                    // reloading. An open extension page would lose its connection.
+                    let script = """
+                    (async () => {
+                        const id = '\(id)', api = chrome.developerPrivate;
+                        const item = await api.getExtensionInfo(id);
+                        if (item.state !== 'ENABLED' || item.views.some(v =>
+                            !['EXTENSION_SERVICE_WORKER_BACKGROUND', 'EXTENSION_BACKGROUND_PAGE'].includes(v.type))) return false;
+                        const error = await api.reload(id, {failQuietly: true, populateErrorForUnpacked: true});
+                        return !error && (await api.getExtensionInfo(id)).state === 'ENABLED';
+                    })()
+                    """
+                    let result = try await core.request("script.document", params: [
+                        "tab": .string(tab), "document": document, "expression": .string(script)])
+                    try await core.closeTab(tab)
+                    return result
+                }
                 var arguments = params; arguments["tab"] = .string(tab)
                 // Chrome's installer and updater fetch, unpack and ask: longer than a read.
                 let slow = method == "extension.installCrx" || method == "extension.checkUpdates"

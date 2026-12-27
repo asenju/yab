@@ -733,6 +733,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate, NSToolbarDelegate {
     private var shortcutToolbar: ShortcutFilterToolbar?
     private var engineToolbar: EngineToolbar?
     private var extensionToolbar: ExtensionToolbar?
+    private var reloadingExtensions = false
     private var extensionPickerMenu: NSMenu?
     private var extensionPickerObserver: NSObjectProtocol?
     private var extensionPickerItems: [[String: Any]] = []
@@ -893,9 +894,10 @@ final class SettingsWindow: NSObject, NSWindowDelegate, NSToolbarDelegate {
         let adding = ExtensionAdding.shared
         let (verb, rest) = command.firstIndex(of: ":").map { (String(command[..<$0]), String(command[command.index(after: $0)...])) } ?? (command, "")
         switch verb {
-        case "toolbar-add", "toolbar-import":
+        case "toolbar-add", "toolbar-import", "toolbar-reload":
             guard Store.testing else { return [:] }
-            let id = verb == "toolbar-add" ? ExtensionToolbar.addID : ExtensionToolbar.importID
+            let id = verb == "toolbar-reload" ? ExtensionToolbar.reloadID
+                : (verb == "toolbar-add" ? ExtensionToolbar.addID : ExtensionToolbar.importID)
             guard let item = window?.toolbar?.items.first(where: { $0.itemIdentifier == id }), item.isEnabled,
                   let action = item.action else { return ["error": "extension toolbar item unavailable"] }
             NSApp.sendAction(action, to: item.target, from: item)
@@ -1144,6 +1146,8 @@ final class SettingsWindow: NSObject, NSWindowDelegate, NSToolbarDelegate {
         }, bring: { [weak self] in
             guard let browser = self?.browser else { return }
             if #available(macOS 15.4, *) { ChromiumExtensions.of(browser).importWebKitList(browser) }
+        }, reload: { [weak self] in
+            self?.reloadExtensions()
         })
         if #available(macOS 15.4, *) {
             watchExtensionList = Extensions.listsChanged.sink { [weak self] _ in
@@ -1185,6 +1189,34 @@ final class SettingsWindow: NSObject, NSWindowDelegate, NSToolbarDelegate {
         }
     }
 
+    private var extensionReload: ExtensionReload? {
+        guard let browser, let model, model.page == .extensions, model.opened == nil else { return nil }
+        if PageEngineFactory.chromiumEnabled {
+            return ExtensionReload(list: .of(browser), native: .of(browser))
+        }
+        return ExtensionReload(list: ExtensionsPage.listed(browser, model), native: nil)
+    }
+
+    private func reloadExtensions() {
+        guard !reloadingExtensions, let reload = extensionReload, reload.native?.busy != true,
+              reload.list.busy == nil, !reload.ids.isEmpty else { return }
+        reloadingExtensions = true
+        reload.native?.busy = true
+        updateNavigation()
+        Task {
+            defer {
+                reload.native?.busy = false
+                reloadingExtensions = false
+                updateNavigation()
+            }
+            let result = await reload.run()
+            let words = result.skipped == 0
+                ? (result.reloaded == 1 ? "1 extension reloaded" : "\(result.reloaded) extensions reloaded")
+                : "\(result.reloaded) reloaded, \(result.skipped) skipped"
+            toaster.pop(words, mark: result.skipped == 0 ? "puzzlepiece.extension" : "exclamationmark.triangle")
+        }
+    }
+
     private func updateNavigation() {
         guard let model else { return }
         if !model.page.available { model.go(.experimental) }
@@ -1222,9 +1254,11 @@ final class SettingsWindow: NSObject, NSWindowDelegate, NSToolbarDelegate {
                         DispatchQueue.main.async { self?.updateNavigation() }
                     }
                 }
-                let list = model.page == .extensions && model.opened == nil && PageEngineFactory.chromiumEnabled
-                extensionToolbar?.attach(to: toolbar, visible: list,
-                    canImport: list && native.canImportWebKitList(browser), busy: native.busy)
+                let reload = extensionReload
+                extensionToolbar?.attach(to: toolbar, visible: reload != nil, chromium: nativeExtensions,
+                    canImport: reload?.native?.canImportWebKitList(browser) == true,
+                    canReload: reload?.ids.isEmpty == false,
+                    busy: reloadingExtensions || reload?.native?.busy == true || reload?.list.busy != nil)
             }
         }
         navigation?.subitems.first?.isEnabled = model.canGoBack

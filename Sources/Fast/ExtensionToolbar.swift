@@ -1,44 +1,63 @@
 import AppKit
 
-/// The Chromium Extensions list's native text buttons. No custom view or
+/// The Extensions list's native text buttons. No custom view or
 /// menu item: AppKit supplies the same bordered glass as other Settings tools.
 @MainActor
 final class ExtensionToolbar: NSObject {
     static let importID = NSToolbarItem.Identifier("SearchSettingsExtensionImport")
+    static let reloadID = NSToolbarItem.Identifier("SearchSettingsExtensionReloadAll")
     static let addID = NSToolbarItem.Identifier("SearchSettingsExtensionAdd")
-    static var identifiers: [NSToolbarItem.Identifier] { [importID, addID] }
+    static var identifiers: [NSToolbarItem.Identifier] { [importID, reloadID, addID] }
 
     private let add: () -> Void
     private let bring: () -> Void
-    private weak var toolbar: NSToolbar?
+    private let reload: () -> Void
 
-    init(add: @escaping () -> Void, bring: @escaping () -> Void) {
+    init(add: @escaping () -> Void, bring: @escaping () -> Void, reload: @escaping () -> Void) {
         self.add = add
         self.bring = bring
+        self.reload = reload
         super.init()
     }
 
-    func attach(to toolbar: NSToolbar, visible: Bool, canImport: Bool, busy: Bool) {
-        self.toolbar = toolbar
-        toolbar.keep([Self.importID], shown: visible && canImport)
-        toolbar.keep([Self.addID], shown: visible)
-        // Import must remain before Add if it becomes available later.
-        if let index = toolbar.items.firstIndex(where: { $0.itemIdentifier == Self.importID }),
-           let addIndex = toolbar.items.firstIndex(where: { $0.itemIdentifier == Self.addID }), index > addIndex {
-            toolbar.removeItem(at: index)
-            toolbar.insertItem(withItemIdentifier: Self.importID, at: addIndex)
+    func attach(to toolbar: NSToolbar, visible: Bool, chromium: Bool, canImport: Bool, canReload: Bool, busy: Bool) {
+        toolbar.keep([Self.reloadID], shown: visible)
+        toolbar.keep([Self.addID], shown: visible && chromium)
+        // Import can become available after the other buttons are already in place.
+        if visible && chromium && canImport {
+            if !toolbar.items.contains(where: { $0.itemIdentifier == Self.importID }),
+               let index = toolbar.items.firstIndex(where: { $0.itemIdentifier == Self.reloadID }) {
+                toolbar.insertItem(withItemIdentifier: Self.importID, at: index)
+            }
+        } else {
+            toolbar.keep([Self.importID], shown: false)
         }
-        for item in toolbar.items where Self.identifiers.contains(item.itemIdentifier) { item.isEnabled = !busy }
+        for item in toolbar.items where Self.identifiers.contains(item.itemIdentifier) {
+            item.isEnabled = !busy && (item.itemIdentifier != Self.reloadID || canReload)
+        }
     }
 
     func item(for id: NSToolbarItem.Identifier) -> NSToolbarItem? {
-        guard Self.identifiers.contains(id) else { return nil }
         let item = NSToolbarItem(itemIdentifier: id)
-        item.label = id == Self.addID ? "Add" : "Import"
+        let tip: String
+        switch id {
+        case Self.addID:
+            item.label = "Add"
+            tip = "Add Extension"
+            item.action = #selector(addPressed(_:))
+        case Self.importID:
+            item.label = "Import"
+            tip = "Import Yab Extensions"
+            item.action = #selector(importPressed(_:))
+        case Self.reloadID:
+            item.label = "Reload All"
+            tip = "Reload all enabled extensions"
+            item.action = #selector(reloadPressed(_:))
+        default: return nil
+        }
         item.title = item.label
-        item.toolTip = id == Self.addID ? "Add Extension" : "Import Yab Extensions"
+        item.toolTip = tip // design: native toolbar items have no custom view for keyTip.
         item.target = self
-        item.action = id == Self.addID ? #selector(addPressed(_:)) : #selector(importPressed(_:))
         item.isBordered = true
         item.autovalidates = false
         item.visibilityPriority = .high
@@ -47,4 +66,5 @@ final class ExtensionToolbar: NSObject {
 
     @objc private func addPressed(_ sender: Any?) { add() }
     @objc private func importPressed(_ sender: Any?) { bring() }
+    @objc private func reloadPressed(_ sender: Any?) { reload() }
 }

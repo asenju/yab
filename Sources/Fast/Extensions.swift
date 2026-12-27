@@ -1851,8 +1851,9 @@ final class Extensions: NSObject, ObservableObject {
     /// Takes the extension up again, the way Chrome's reload button does
     /// in developer mode. One loaded from a folder is copied in afresh from
     /// that folder first, so what its author just saved is what runs.
-    func reload(_ id: String) {
-        guard let index = installed.firstIndex(where: { $0.id == id }), reloading.insert(id).inserted else { return }
+    @discardableResult
+    func reload(_ id: String, quietly: Bool = false) -> Task<Bool, Never>? {
+        guard let index = installed.firstIndex(where: { $0.id == id }), reloading.insert(id).inserted else { return nil }
         let target = Extensions.folder(for: id)
         let files = FileManager.default
         // A folder one is copied in beside the one running, and takes its
@@ -1862,8 +1863,8 @@ final class Extensions: NSObject, ObservableObject {
             let source = URL(fileURLWithPath: path, isDirectory: true)
             guard files.fileExists(atPath: source.appendingPathComponent("manifest.json").path) else {
                 reloading.remove(id)
-                browser?.announce("\(installed[index].name)'s folder is gone", mark: "exclamationmark.triangle")
-                return
+                if !quietly { browser?.announce("\(installed[index].name)'s folder is gone", mark: "exclamationmark.triangle") }
+                return nil
             }
             let copy = Extensions.folder.appendingPathComponent(".staging-\(id)", isDirectory: true)
             do {
@@ -1873,19 +1874,19 @@ final class Extensions: NSObject, ObservableObject {
             } catch {
                 try? files.removeItem(at: copy)
                 reloading.remove(id)
-                browser?.announce("Couldn't reload \(installed[index].name)", mark: "exclamationmark.triangle")
-                return
+                if !quietly { browser?.announce("Couldn't reload \(installed[index].name)", mark: "exclamationmark.triangle") }
+                return nil
             }
             staged = copy
         }
-        Task {
+        return Task {
             defer { reloading.remove(id) }
-            guard let item = installed.first(where: { $0.id == id }) else { return }
+            guard let item = installed.first(where: { $0.id == id }) else { return false }
             let found = try? await WKWebExtension(resourceBaseURL: staged ?? target)
             if found == nil, let staged {
                 try? files.removeItem(at: staged)
-                browser?.announce("Can't read \(item.name)'s manifest", mark: "exclamationmark.triangle")
-                return
+                if !quietly { browser?.announce("Can't read \(item.name)'s manifest", mark: "exclamationmark.triangle") }
+                return false
             }
             // What it asks for now, against what it was allowed: more is
             // asked about, and a no keeps the one already running.
@@ -1909,9 +1910,14 @@ final class Extensions: NSObject, ObservableObject {
                     )) else {
                         // Turned down just now, in the question: nothing to say.
                         if let staged { try? files.removeItem(at: staged) }
-                        return
+                        return false
                     }
                 }
+            }
+            // The list can change while the permission question is open.
+            if quietly, !installed.contains(where: { $0.id == id && $0.enabled && $0.source == item.source }) {
+                if let staged { try? files.removeItem(at: staged) }
+                return false
             }
             unload(id)
             ExtensionShims.clearMenus(id)
@@ -1922,8 +1928,8 @@ final class Extensions: NSObject, ObservableObject {
                     try files.moveItem(at: staged, to: target)
                 } catch {
                     try? files.removeItem(at: staged)
-                    browser?.announce("Couldn't reload \(item.name)", mark: "exclamationmark.triangle")
-                    return
+                    if !quietly { browser?.announce("Couldn't reload \(item.name)", mark: "exclamationmark.triangle") }
+                    return false
                 }
             }
             if let found, let index = installed.firstIndex(where: { $0.id == id }) {
@@ -1932,9 +1938,10 @@ final class Extensions: NSObject, ObservableObject {
                 installed[index].permissions = Extensions.grants(found, in: target)
                 save()
             }
-            guard let item = installed.first(where: { $0.id == id }) else { return }
+            guard let item = installed.first(where: { $0.id == id }) else { return false }
             var nativeStarted = true
-            for native in ChromiumExtensions.profiles.values where native.joined.map({ $0.signIn == signIn }) == true {
+            let profiles = ChromiumExtensions.profiles.values.filter { $0.joined.map({ $0.signIn == signIn }) == true }
+            for native in profiles {
                 do { try await native.reloadUnpacked(item) }
                 catch {
                     native.failure = error.localizedDescription
@@ -1943,9 +1950,15 @@ final class Extensions: NSObject, ObservableObject {
                     nativeStarted = false
                 }
             }
-            guard item.enabled else { return }
+            guard item.enabled else { return false }
+            if quietly, Extensions.restsForChromium, !launchBegan {
+                return nativeStarted && item.source != nil && profiles.contains { profile in
+                    profile.rows.contains { $0.id == id && $0.enabled }
+                }
+            }
             let started = await load(item) && nativeStarted
-            browser?.announce(started ? "\(item.name) reloaded" : "\(item.name) didn't start", mark: started ? "puzzlepiece.extension" : "exclamationmark.triangle", feedback: started ? .success : nil)
+            if !quietly { browser?.announce(started ? "\(item.name) reloaded" : "\(item.name) didn't start", mark: started ? "puzzlepiece.extension" : "exclamationmark.triangle", feedback: started ? .success : nil) }
+            return started
         }
     }
 

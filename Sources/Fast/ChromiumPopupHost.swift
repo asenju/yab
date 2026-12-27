@@ -214,6 +214,12 @@ final class ChromiumPopupHost: NSObject, ObservableObject, NSPopoverDelegate {
         if let popup { placeProducer(popup, page: page) }
     }
 
+    /// Chrome's list of open extension pages omits popups, including
+    /// one still opening when Reload All is pressed.
+    func holdsPopup(of id: String) -> Bool {
+        [popup, pendingPopup].compactMap { $0 }.contains { $0.extensionID == id && !$0.closed }
+    }
+
     func nativeClosed(_ token: String) { if popup?.token == token || pendingPopup?.token == token { close() } }
 
     /// The extension opened its popup again while it showed (Bitwarden's
