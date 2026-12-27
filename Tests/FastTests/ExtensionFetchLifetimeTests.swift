@@ -289,6 +289,31 @@ struct ExtensionFetchLifetimeTests {
         }
     }
 
+    @Test func queuedDataDoesNotSuspendTheSameDownloadTwice() async throws {
+        final class Download: URLSessionDataTask, @unchecked Sendable {
+            private(set) var pauses = 0
+            override var state: URLSessionTask.State { pauses == 0 ? .running : .suspended }
+            override func suspend() { pauses += 1 }
+        }
+
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try #"{"manifest_version":3,"name":"Queued data","version":"1.0"}"#
+            .write(to: folder.appendingPathComponent("manifest.json"), atomically: true, encoding: .utf8)
+        let context = WKWebExtensionContext(for: try await WKWebExtension(resourceBaseURL: folder))
+        let request = ExtensionFetch.Request(id: "queued", context: context)
+        let task = Download()
+        let chunk = LifetimeFetchSite.drainChunk
+        for _ in 0..<3 { request.urlSession(.shared, dataTask: task, didReceive: chunk) }
+        #expect(task.pauses == 0)
+        request.urlSession(.shared, dataTask: task, didReceive: chunk)
+        #expect(task.pauses == 1)
+        // A callback already in flight can arrive after suspend().
+        request.urlSession(.shared, dataTask: task, didReceive: Data([0x42]))
+        #expect(task.pauses == 1)
+    }
+
     @Test func streamedBodyLeavesTheReceiveBufferStorage() async throws {
         try await withFixture { fixture in
             let id = try await fixture.admit()

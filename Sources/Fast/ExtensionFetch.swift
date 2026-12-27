@@ -301,7 +301,8 @@ enum ExtensionFetch {
             MainActor.assumeIsolated {
                 guard !ended else { return }
                 buffer.append(data)
-                if buffer.count >= Self.most { dataTask.suspend() }
+                // Queued callbacks can arrive after suspend(). Each suspension needs its own resume().
+                if buffer.count >= Self.most, dataTask.state == .running { dataTask.suspend() }
                 wake()
             }
         }
