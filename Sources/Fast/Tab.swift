@@ -3756,9 +3756,12 @@ final class Tab: ObservableObject, Identifiable, Relaying {
     /// shown, which `go(to:)` had already moved on from. False when the
     /// tab shows no page at all.
     func settleOnShown() -> Bool {
-        guard let shown = builtPage?.url, shown.absoluteString != "about:blank" else { return false }
+        guard let page = builtPage, let shown = page.url, shown.absoluteString != "about:blank" else { return false }
         awaitingDocumentMetadata = false
         address = shown
+        // The cancelled navigation cleared the cached title. Read it from
+        // the document that stayed on screen.
+        engineTitle = page.title
         title = pageTitle
         adoptIcon()
         return true
