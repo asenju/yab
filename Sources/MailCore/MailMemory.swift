@@ -479,14 +479,20 @@ public final class MailMemory: @unchecked Sendable {
             guard db != nil, let lexicon = loadedWords(model) else { return [] }
             asked = Date()
             var out: [String] = []
-            for vector in vectors where vector.count == lexicon.vectors.width {
-                let scores = lexicon.vectors.scores(lexicon.centered(vector))
-                var taken = 0
-                for index in MailVectors.top(scores, most + besides.count, keep: { scores[$0] >= floor }) {
-                    let word = lexicon.words[index]
-                    guard taken < most, !besides.contains(word) else { continue }
-                    taken += 1
-                    if !out.contains(word) { out.append(word) }
+            // Bound the score buffers even for a long question.
+            var remaining = vectors[...]
+            while !remaining.isEmpty {
+                let batch = remaining.prefix(8)
+                remaining = remaining.dropFirst(batch.count)
+                let queries = batch.filter { $0.count == lexicon.vectors.width }.map(lexicon.centered)
+                for scores in lexicon.vectors.scores(for: queries) {
+                    var taken = 0
+                    for index in MailVectors.top(scores, most + besides.count, keep: { scores[$0] >= floor }) {
+                        let word = lexicon.words[index]
+                        guard taken < most, !besides.contains(word) else { continue }
+                        taken += 1
+                        if !out.contains(word) { out.append(word) }
+                    }
                 }
             }
             release()
@@ -954,29 +960,35 @@ public final class MailVectors {
     /// Every piece's cosine with a unit vector: the bytes turned to numbers
     /// a block at a time and multiplied by it, then by each piece's scale.
     public func scores(_ query: [Float]) -> [Float] {
+        guard query.count == width else { return [Float](repeating: 0, count: count) }
+        return scores(for: [query])[0]
+    }
+
+    /// Convert each block of stored bytes once for all the words in the batch.
+    func scores(for queries: [[Float]]) -> [[Float]] {
         let n = count
-        var out = [Float](repeating: 0, count: n)
-        guard n > 0, query.count == width else { return out }
-        let block = 1024
+        var out = queries.map { _ in [Float](repeating: 0, count: n) }
+        guard n > 0, width > 0, !queries.isEmpty else { return out }
+        let block = 256
         var floats = [Float](repeating: 0, count: block * width)
         bytes.withUnsafeBufferPointer { source in
-            query.withUnsafeBufferPointer { q in
-                floats.withUnsafeMutableBufferPointer { f in
-                    out.withUnsafeMutableBufferPointer { o in
-                        var start = 0
-                        while start < n {
-                            let rows = min(block, n - start)
-                            vDSP_vflt8(source.baseAddress! + start * width, 1, f.baseAddress!, 1, vDSP_Length(rows * width))
-                            vDSP_mmul(f.baseAddress!, 1, q.baseAddress!, 1, o.baseAddress! + start, 1,
+            floats.withUnsafeMutableBufferPointer { f in
+                for start in stride(from: 0, to: n, by: block) {
+                    let rows = min(block, n - start)
+                    vDSP_vflt8(source.baseAddress! + start * width, 1, f.baseAddress!, 1, vDSP_Length(rows * width))
+                    for i in queries.indices where queries[i].count == width {
+                        out[i].withUnsafeMutableBufferPointer { scores in
+                            vDSP_mmul(f.baseAddress!, 1, queries[i], 1, scores.baseAddress! + start, 1,
                                       vDSP_Length(rows), 1, vDSP_Length(width))
-                            start += rows
                         }
                     }
                 }
             }
         }
-        scale.withUnsafeBufferPointer { s in
-            out.withUnsafeMutableBufferPointer { o in vDSP_vmul(o.baseAddress!, 1, s.baseAddress!, 1, o.baseAddress!, 1, vDSP_Length(n)) }
+        for i in out.indices {
+            out[i].withUnsafeMutableBufferPointer { scores in
+                vDSP_vmul(scores.baseAddress!, 1, scale, 1, scores.baseAddress!, 1, vDSP_Length(n))
+            }
         }
         return out
     }

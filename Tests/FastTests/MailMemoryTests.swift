@@ -313,7 +313,7 @@ struct MailMemoryTests {
 
     // MARK: - Cyrillic, by its words
 
-    @Test func cyrillicPiecesGoByTheirWords() {
+    @Test func cyrillicPiecesGoByTheirWords() throws {
         let memory = MailMemory(file: temp())
         memory.keep([
             message("uk1", "Нараховано 690 гривень за домашній інтернет за березень.", subject: "Рахунок за інтернет"),
@@ -330,6 +330,15 @@ struct MailMemoryTests {
         #expect(ask("Lisbon").isEmpty)
         #expect(memory.recall("", terms: [(word: "домен", weight: 2)], from: "nobody-at-all").isEmpty)
         #expect(memory.recall("", terms: [(word: "домен", weight: 2)], from: "anna").map(\.mail) == ["uk2"])
+        // The last word starts the second batch. Ignore a malformed vector
+        // and keep the first match only once, in question order.
+        let words = memory.unread(words: 2, model: "Test.word")
+        try #require(words.count == 2)
+        let first: [Float] = [1, 0], last: [Float] = [0, 1]
+        memory.keep(words: [(words[0], first), (words[1], last)], model: "Test.word")
+        let queries = Array(repeating: first, count: 7) + [[], last, first]
+        #expect(memory.nearest(queries, model: "Test.word") == words)
+
         // Forgotten, gone from its index too.
         memory.forget(["uk1"])
         #expect(ask("інтернет").isEmpty && memory.progress().lemmatized == 1)
