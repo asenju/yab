@@ -80,7 +80,7 @@ jobs:
   build:
     name: Build Yab Dev
     runs-on: macos-26-intel
-    timeout-minutes: 90
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v6
         with:
@@ -98,6 +98,8 @@ jobs:
           restore-keys: |
             spm-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Package.swift', 'Package.resolved') }}-
       - name: Build the app bundle (ad hoc signed)
+        env:
+          YAB_JOBS: "3"
         run: ./build.sh
       - name: Check the bundle
         run: |
