@@ -68,8 +68,19 @@ struct FirstFiveScenarioTests {
             for (key, value) in zip(keys, old) { Store.settings.set(value, forKey: key) }
             try? FileManager.default.removeItem(at: folder)
         }
-        let download = await web.startDownload(using: URLRequest(url: server.url("/slow")))
-        browser.keep(download)
+        // Keep the page active while the browser owns the slow transfer.
+        Bench.shared.keepSharing(web)
+        defer { Bench.shared.doneSharing(web, of: nil) }
+        web.loadHTMLString("<title>Download</title>", baseURL: nil)
+        let ready = try await Loaded.until(10) { web.title == "Download" && !web.isLoading }
+        try #require(ready)
+        // Install the owner in WebKit's callback, before it asks for a destination.
+        await withCheckedContinuation { started in
+            web.startDownload(using: URLRequest(url: server.url("/slow"))) { download in
+                browser.keep(download)
+                started.resume()
+            }
+        }
         let deadline = Date().addingTimeInterval(45)
         while !browser.downloading.isEmpty, Date() < deadline { try await Task.sleep(for: .milliseconds(25)) }
         #expect(browser.downloading.isEmpty, "The real Browser download owner must receive terminal lifecycle")
