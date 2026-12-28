@@ -113,6 +113,23 @@ struct MailOffersTests {
         #expect(offer.words.before + offer.words.name + offer.words.after == "You haven\u{2019}t opened Product Daily in \(offer.detail) days. Unsubscribe?")
     }
 
+    @Test func unsubscribeRespectsListAgeActivityAndOptOuts() {
+        let daily = MailPerson(name: "Product Daily", address: "daily@news.example")
+        func list(first: Int = 23 * 24, last: Int = 7 * 24 - 1) -> MailStore {
+            let messages = [last, 10 * 24, 15 * 24, first].map {
+                mail("d\($0)", "daily\($0)", from: daily, hours: Double($0), labels: ["INBOX", "UNREAD"], list: true)
+            }
+            return store(unopened(8) + messages)
+        }
+        let inbox = list()
+        #expect(offers(inbox).map(\.kind) == [.hide, .unsubscribe])
+        #expect(offers(list(first: 23 * 24 - 1)).map(\.kind) == [.hide])
+        #expect(offers(list(last: 7 * 24)).map(\.kind) == [.hide])
+        #expect(offers(inbox, declined: ["never:unsubscribe"]).map(\.kind) == [.hide])
+        inbox.unsubscribed(daily.address, how: "post", at: Self.now)
+        #expect(offers(inbox).map(\.kind) == [.hide])
+    }
+
     // MARK: - cold pitches (docs/mail.md, Offers from what you do)
 
     static let seller = MailPerson(name: "Dana Reed", address: "dana@acmeleads.example")
