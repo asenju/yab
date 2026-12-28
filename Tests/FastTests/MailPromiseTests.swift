@@ -76,6 +76,34 @@ struct MailPromiseTests {
         return store
     }
 
+    @MainActor @Test func promisedCountIncludesEachAvailableThreadOnce() {
+        let now = Self.wednesday
+        let store = store(now: now)
+        func promise(_ message: String, _ thread: String, state: MailPromised.State = .open, theirs: Bool = false) -> MailPromised {
+            MailPromised(message: message, thread: thread, quote: "", person: "", address: "", kind: .word,
+                         at: now, state: state, theirs: theirs)
+        }
+        store.keepPromises([promise("a", "q3"), promise("b", "q3"), promise("c", "missing"),
+                            promise("d", "maybe", state: .judgment), promise("e", "reply", theirs: true)])
+        store.put([mail("d", "maybe", from: Self.me, to: [Self.mark], text: "", hours: 0, now: now, labels: ["SENT"]),
+                   mail("e", "reply", from: Self.mark, to: [Self.me], text: "", hours: 0, now: now, labels: ["INBOX"])])
+        #expect(MailDesk.promisedCount(in: store.off, now: now) == 1)
+        _ = store.keepPromises(inThread: "q3")
+        #expect(MailDesk.promisedCount(in: store.off, now: now) == 0)
+        #expect(MailDesk.promisedCount(in: store.off, now: now.addingTimeInterval(4 * 86_400)) == 1)
+    }
+
+    @MainActor @Test func promisedCountDoesNotMistakeATruncatedIdForAnotherThread() {
+        let now = Self.wednesday
+        let store = MailStore(file: MailStore.memory)
+        let ids = ["absent", "absent\0suffix"]
+        store.put([mail("m", ids[1], from: Self.me, to: [Self.mark], text: "", hours: 0, now: now, labels: ["SENT"])])
+        store.keepPromises(ids.enumerated().map { n, id in
+            MailPromised(message: "m", n: n, thread: id, quote: "", person: "", address: "", kind: .word, at: now)
+        })
+        #expect(MailDesk.promisedCount(in: store.off, now: now) == ids.compactMap { store.thread($0) }.count)
+    }
+
     @Test func aPromiseIsKeptAndClosedByTheFile() throws {
         let now = Date()
         let store = store(now: now)
