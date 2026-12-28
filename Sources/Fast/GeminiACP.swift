@@ -10,6 +10,7 @@ final class GeminiACP {
     private(set) var url: URL?
     private(set) var stderr = ""
     var changed: (() -> Void)?
+    var waitForOpening: (TimeInterval) async throws -> Void = { try await Task.sleep(for: .seconds($0)) }
     private let process = Process()
     private let input = Pipe(), output = Pipe(), errors = Pipe()
     private var pending = Data()
@@ -62,8 +63,8 @@ final class GeminiACP {
         try? output.fileHandleForWriting.close(); try? errors.fileHandleForWriting.close()
         request("initialize", params: ["protocolVersion": 1,
             "clientCapabilities": ["fs": ["readTextFile": false, "writeTextFile": false]]])
-        opening = Task { [weak self] in
-            do { try await Task.sleep(for: .seconds(openingLimit)) }
+        opening = Task { [weak self, waitForOpening] in
+            do { try await waitForOpening(openingLimit) }
             catch { return }
             guard let self, self.active, self.url == nil else { return }
             self.fail("Google's sign-in page didn't open. Try again.", reason: "noPage")

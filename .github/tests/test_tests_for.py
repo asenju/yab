@@ -407,6 +407,24 @@ class PublicSuiteSelectionTests(unittest.TestCase):
             self.assertEqual(selector.select(['Sources/Fast/ChromiumQuirk.swift'], mini), {'ChromiumOtherTests'})
             self.assertEqual(selector.select(['Sources/Fast/FooFoo.swift'], mini), {'FooStartTests'})
 
+    def test_trailing_escaped_backslash_keeps_gemini_accounts_in_the_inventory(self):
+        inventory = selector.suites_at(ROOT)
+        selected = selector.select(['Sources/Fast/GeminiAccount.swift'], inventory)
+        self.assertIn('GeminiAccountsTests', selected)
+
+    def test_offline_fixture_changes_run_their_consumers(self):
+        cases = {
+            'Tests/Fixtures/Calls/slack/huddle-window.html': 'CallStageSlackTests',
+            'Tests/Fixtures/Calls/zoom/chat-open.html': 'CallStageZoomTests',
+            'Tests/Fixtures/GeminiACP/fake_agy.py': 'GeminiACPTests',
+        }
+        inventory = {'suites': set(cases.values())}
+        for path, suite in cases.items():
+            with self.subTest(path=path):
+                self.assertEqual(selector.select([path], inventory), {suite})
+        self.assertEqual(selector.select(list(cases), inventory), inventory['suites'])
+        self.assertIsNone(selector.select(list(cases), {'suites': set()}))
+
     def test_docs_helpers_and_unmapped_swift_are_distinct(self):
         with tempfile.TemporaryDirectory() as directory:
             tree = Path(directory)

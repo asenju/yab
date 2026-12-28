@@ -6,9 +6,17 @@ import Testing
 @Suite(.serialized)
 @MainActor
 struct GeminiACPTests {
-    nonisolated static let fakeAgy = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
-        .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("evals/gemini-acp/fake_agy.py")
-    nonisolated static var hasFakeAgy: Bool { FileManager.default.fileExists(atPath: fakeAgy.path) }
+    // Prefer the maintainer's command when present. Missing bundled data
+    // should fail the copy in Fixture.init so a clean checkout cannot skip ACP.
+    private nonisolated static let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        .deletingLastPathComponent().deletingLastPathComponent()
+    private nonisolated static let bundled = root.appendingPathComponent("Tests/Fixtures/GeminiACP/fake_agy.py")
+    private nonisolated static let fakeAgy: URL = {
+        let original = root.appendingPathComponent("evals/gemini-acp/fake_agy.py")
+        if FileManager.default.fileExists(atPath: original.path) { return original }
+        print("GeminiACPTests using the bundled offline ACP command")
+        return bundled
+    }()
 
     @MainActor
     private final class Fixture {
@@ -70,7 +78,7 @@ struct GeminiACPTests {
         return condition()
     }
 
-    @Test(.enabled(if: Self.hasFakeAgy, "Requires private evals/gemini-acp/fake_agy.py fixture"))
+    @Test
     func launcherURLAndPendingConsentNeverCountAsSuccess() async throws {
         let fixture = try Fixture("pending"); defer { fixture.close() }
         try fixture.start()
@@ -85,8 +93,7 @@ struct GeminiACPTests {
         #expect(fixture.client.url?.query?.contains("state=fixture%2Bstate") == true)
     }
 
-    @Test(.enabled(if: Self.hasFakeAgy, "Requires private evals/gemini-acp/fake_agy.py fixture"),
-          arguments: ["success", "success-exit", "fragmented", "server-request"])
+    @Test(arguments: ["success", "success-exit", "fragmented", "server-request"])
     func successRequiresTheMatchingAuthenticateReply(mode: String) async throws {
         let fixture = try Fixture(mode); defer { fixture.close() }
         try fixture.start()
@@ -97,7 +104,7 @@ struct GeminiACPTests {
         #expect(fixture.client.state == .authenticated)
     }
 
-    @Test(.enabled(if: Self.hasFakeAgy, "Requires private evals/gemini-acp/fake_agy.py fixture"))
+    @Test
     func anUnrelatedRPCReplyCannotCompleteAuthentication() async throws {
         let fixture = try Fixture("misleading-success"); defer { fixture.close() }
         try fixture.start()
@@ -106,7 +113,7 @@ struct GeminiACPTests {
         #expect(fixture.client.state == .authenticating)
     }
 
-    @Test(.enabled(if: Self.hasFakeAgy, "Requires private evals/gemini-acp/fake_agy.py fixture"))
+    @Test
     func aSuccessfulExistingLoginNeedsNoBrowserChallenge() async throws {
         let fixture = try Fixture("already-signed-in"); defer { fixture.close() }
         try fixture.start()
@@ -114,7 +121,7 @@ struct GeminiACPTests {
         #expect(fixture.client.url == nil)
     }
 
-    @Test(.enabled(if: Self.hasFakeAgy, "Requires private evals/gemini-acp/fake_agy.py fixture"))
+    @Test
     func switchLogsOutBeforeAuthenticatingAndDoesNotUseTheTUI() async throws {
         let fixture = try Fixture("success"); defer { fixture.close() }
         try Data().write(to: fixture.root.appendingPathComponent("completed"))
@@ -124,21 +131,39 @@ struct GeminiACPTests {
         #expect(fixture.calls.compactMap { $0["argv"] as? [String] } == [["acp"]])
     }
 
-    @Test(.enabled(if: Self.hasFakeAgy, "Requires private evals/gemini-acp/fake_agy.py fixture"),
-          arguments: ["error", "logout-error", "early-exit", "exit-with-child", "no-url", "long-diagnostic", "no-logout"])
+    @Test(arguments: ["error", "logout-error", "early-exit", "exit-with-child", "no-url", "long-diagnostic", "no-logout"])
     func failureEndsTheWaitWithoutFallingBack(mode: String) async throws {
         let fixture = try Fixture(mode); defer { fixture.close() }
-        // Only no-url tests the opening timeout. The other modes must reach
-        // their protocol response, with ACP's production 15-second opening
-        // budget rather than racing Python startup against 0.8 seconds.
-        // The outer until() remains bounded to five seconds in every case.
-        try fixture.start(switching: ["logout-error", "no-logout"].contains(mode), limit: mode == "no-url" ? 0.8 : 15)
+        if mode == "no-url" {
+            // A slow process launch used to spend the entire 0.8 s timer.
+            // Fire the deadline only after the command has read authenticate.
+            let (deadline, trigger) = AsyncStream<Void>.makeStream()
+            fixture.client.waitForOpening = { _ in
+                for await _ in deadline {}
+                try Task.checkCancellation()
+            }
+            try fixture.start()
+            try #require(await until { fixture.methods.last == "authenticate" }, fixture.diagnostic())
+            #expect(fixture.client.state == .authenticating)
+            #expect(fixture.client.url == nil)
+            trigger.finish()
+        } else {
+            try fixture.start(switching: ["logout-error", "no-logout"].contains(mode), limit: 15)
+        }
         #expect(await until { if case .failed = fixture.client.state { return true }; return false }, fixture.diagnostic())
         if case .failed(let message) = fixture.client.state { #expect(message.lowercased().contains("try again.")) }
         if ["logout-error", "no-logout"].contains(mode) { #expect(!fixture.methods.contains("authenticate")) }
         #expect(fixture.client.state != .unsupported)
         #expect(fixture.calls.compactMap { $0["argv"] as? [String] } == [["acp"]], fixture.diagnostic())
         #expect(FeedbackDiagnostics.shared.events().contains { $0.kind == .geminiRequestFailed && $0.reason?.hasPrefix("signin.") == true })
+        if mode == "exit-with-child" {
+            let text = try String(contentsOf: fixture.root.appendingPathComponent("child-pid"), encoding: .utf8)
+            #expect((Int32(text) ?? 0) > 1)
+        }
+        if mode == "no-url" {
+            #expect(fixture.methods == ["initialize", "authenticate"])
+            #expect(fixture.client.state == .failed("Google's sign-in page didn't open. Try again."))
+        }
         if mode == "error" {
             #expect(fixture.methods == ["initialize", "authenticate"], fixture.diagnostic())
             #expect(fixture.client.stderr.contains("Authentication refused"), fixture.diagnostic())
@@ -150,8 +175,7 @@ struct GeminiACPTests {
         if mode == "long-diagnostic" { #expect(!fixture.client.stderr.contains("SENSITIVE_LONG_TOKEN")) }
     }
 
-    @Test(.enabled(if: Self.hasFakeAgy, "Requires private evals/gemini-acp/fake_agy.py fixture"),
-          arguments: ["unsupported", "initialize-error", "initialize-null", "initialize-no-newline"])
+    @Test(arguments: ["unsupported", "initialize-error", "initialize-null", "initialize-no-newline"])
     func onlyInitializeFailureAllowsOldCLIFallback(mode: String) async throws {
         let fixture = try Fixture(mode); defer { fixture.close() }
         try fixture.start()
@@ -159,63 +183,65 @@ struct GeminiACPTests {
         #expect(!fixture.methods.contains("authenticate"))
     }
 
-    @Test(.enabled(if: Self.hasFakeAgy, "Requires private evals/gemini-acp/fake_agy.py fixture"))
+    @Test
     func cancelIgnoresTheLateCallback() async throws {
         let fixture = try Fixture("controlled"); defer { fixture.close() }
         try fixture.start()
         #expect(await until { fixture.client.url != nil })
         fixture.client.stop()
         try Data().write(to: fixture.root.appendingPathComponent("complete"))
-        try? await Task.sleep(for: .milliseconds(100))
+        if Self.fakeAgy == Self.bundled {
+            #expect(await until { FileManager.default.fileExists(atPath: fixture.root.appendingPathComponent("replied").path) })
+        } else {
+            try? await Task.sleep(for: .milliseconds(100))
+        }
         #expect(fixture.client.state == .stopped)
     }
 
-    @Test(.enabled(if: Self.hasFakeAgy, "Requires private evals/gemini-acp/fake_agy.py fixture"))
+    @Test
     func confirmationReportsThisProbeRatherThanCachedReadiness() async throws {
         let fixture = try Fixture("success"); defer { fixture.close() }
         try FileManager.default.createDirectory(at: fixture.root.appendingPathComponent("Library/Keychains"), withIntermediateDirectories: true)
         let account = GeminiAccount(binary: fixture.binary.path)
-        // The sign-in under test, not the host's login shell: Shell.find runs
-        // `zsh -ilc` first, seconds on a loaded worker, inside these waits.
-        let found = Shell.Found(gemini: fixture.binary.path, env: ProcessInfo.processInfo.environment)
-        account.discovery = { _ in found }
         account.pretend(binary: fixture.binary.path, signedIn: true, models: "gemini-fixture Gemini Fixture")
         var proof: Bool?
-        let find: (Bool) async -> Shell.Found = { _ in
-            Shell.Found(gemini: fixture.binary.path, env: ["HOME": fixture.root.path, "PATH": "/usr/bin:/bin"])
-        }
+        let found = Shell.Found(gemini: fixture.binary.path, env: ["HOME": fixture.root.path, "PATH": "/usr/bin:/bin"])
+        account.discovery = { _ in found }
         let permit = try #require(fixture.consent.consent.permit("gemini"))
-        await account.look(fresh: true, permit: permit, find: find, profile: fixture.root.appendingPathComponent("Yab Gemini"),
+        await account.look(fresh: true, permit: permit, profile: fixture.root.appendingPathComponent("Yab Gemini"),
                            confirmed: { proof = $0 })
         #expect(proof == false && !account.ready)
         try Data().write(to: fixture.root.appendingPathComponent("completed"))
-        await account.look(fresh: true, permit: permit, find: find, profile: fixture.root.appendingPathComponent("Yab Gemini"),
+        await account.look(fresh: true, permit: permit, profile: fixture.root.appendingPathComponent("Yab Gemini"),
                            confirmed: { proof = $0 })
         #expect(proof == true && account.ready)
     }
 
-    // Exercise the real account sign-in with only the provider process replaced.
+    // Exercise account sign-in with a local command, a fresh home and no UI.
     // No Google page, credentials or keychain response participates in this test.
     private func signingIn(_ mode: String, check: (Fixture, GeminiAccount) async throws -> Void) async throws {
         let fixture = try Fixture(mode)
-        let previous = getenv("YAB_AGENT_GEMINI").map { String(cString: $0) }
-        let cached = Shell.cached
         let account = GeminiAccount(binary: fixture.binary.path)
-        defer {
-            account.cancel()
-            fixture.close()
-            if let previous { setenv("YAB_AGENT_GEMINI", previous, 1) }
-            else { unsetenv("YAB_AGENT_GEMINI") }
-            Shell.cached = cached
-        }
-        try #require(setenv("YAB_AGENT_GEMINI", fixture.binary.path, 1) == 0)
+        defer { account.cancel(); fixture.close() }
+        let home = fixture.root
+        try FileManager.default.createDirectory(at: home.appendingPathComponent("Library/Keychains"), withIntermediateDirectories: true)
+        let env = ["HOME": home.path, "PATH": "/usr/bin:/bin"]
+        let found = Shell.Found(gemini: fixture.binary.path, env: env)
+        account.discovery = { _ in found }
+        account.loginEnvironment = { env }
+        var revealed = 0
+        account.revealSettings = { revealed += 1 }
         account.choice = GeminiChoice(source: .space(UUID()), email: "chosen@example.com")
-        account.signIn(permit: try #require(fixture.consent.consent.permit("gemini")),
-                       profile: fixture.root.appendingPathComponent("Yab Gemini"))
+        let permit = try #require(fixture.consent.consent.permit("gemini"))
+        let profile = home.appendingPathComponent("Yab Gemini")
+        account.signIn(permit: permit, profile: profile)
         try await check(fixture, account)
+        #expect(revealed == (account.ready ? 1 : 0))
+        let keychains = profile.appendingPathComponent("home/Library/Keychains")
+        #expect(keychains.resolvingSymlinksInPath().path == home.appendingPathComponent("Library/Keychains").resolvingSymlinksInPath().path)
     }
 
-    @Test(.enabled(if: Self.hasFakeAgy, "Requires private evals/gemini-acp/fake_agy.py fixture"))
+    @Test
     func authenticatedBackendDoesNotWaitForTheOptionalIdentityTUI() async throws {
         try await signingIn("identity-prompt") { fixture, account in
             #expect(await until { account.ready && account.waiting == nil }, fixture.diagnostic(account))
@@ -231,7 +257,7 @@ struct GeminiACPTests {
         }
     }
 
-    @Test(.enabled(if: Self.hasFakeAgy, "Requires private evals/gemini-acp/fake_agy.py fixture"))
+    @Test
     func successfulACPStillRequiresTheCurrentBackendCheck() async throws {
         try await signingIn("identity-prompt-refused") { fixture, account in
             #expect(await until { account.waiting == nil }, fixture.diagnostic(account))
@@ -241,7 +267,7 @@ struct GeminiACPTests {
         }
     }
 
-    @Test(.enabled(if: Self.hasFakeAgy, "Requires private evals/gemini-acp/fake_agy.py fixture"))
+    @Test
     func canceledBackendCheckCannotFinishSignInLater() async throws {
         try await signingIn("identity-prompt-cancel") { fixture, account in
             try #require(await until { FileManager.default.fileExists(atPath: fixture.root.appendingPathComponent("checking").path) }, fixture.diagnostic(account))
