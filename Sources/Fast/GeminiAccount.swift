@@ -69,6 +69,13 @@ final class GeminiAccount: ObservableObject {
     /// shell's (Shell.find). A test's sign-in is given its fixture here, so
     /// what it waits for is the provider, not the host's shell startup.
     var discovery: (Bool) async -> Shell.Found = { await Shell.find(fresh: $0) }
+    // A fixture can give sign-in and identity lookup the same temporary
+    // home as discovery and observe completion without activating the app.
+    var loginEnvironment: () -> [String: String] = { ProcessInfo.processInfo.environment }
+    var revealSettings: () -> Void = {
+        if let settings = SettingsWindow.shared.window, settings.isVisible { settings.makeKeyAndOrderFront(nil) }
+        NSApp.activate()
+    }
     /// Whether it answered in Yab's profile when last asked; nil before.
     @Published private(set) var signedIn: Bool?
     @Published private(set) var models: [AgentModel] = []
@@ -257,7 +264,7 @@ final class GeminiAccount: ObservableObject {
         let inspector = GeminiLogin()
         defer { inspector.stop() }
         do { try inspector.start(binary: binary, profile: profile,
-                                 base: ProcessInfo.processInfo.environment, switching: false, permit: permit) }
+                                 base: loginEnvironment(), switching: false, permit: permit) }
         catch { return }
         let deadline = Date().addingTimeInterval(15)
         var seen: Date?
@@ -345,7 +352,7 @@ final class GeminiAccount: ObservableObject {
             identity = nil
             keep(signedIn: false)
             do { try signer.start(binary: binary, profile: profile,
-                                  base: ProcessInfo.processInfo.environment, switching: replacing, signingIn: true, permit: permit) }
+                                  base: loginEnvironment(), switching: replacing, signingIn: true, permit: permit) }
             catch { trouble = error.localizedDescription; return }
             var checkedAt = Date.distantPast
             var restarted = false
@@ -383,8 +390,7 @@ final class GeminiAccount: ObservableObject {
                                 notice = "You picked \(picked); Google signed in \(actual)."
                             }
                         }
-                        if let settings = SettingsWindow.shared.window, settings.isVisible { settings.makeKeyAndOrderFront(nil) }
-                        NSApp.activate()
+                        revealSettings()
                         return
                     }
                     if signer.closed { cancel(); return }
@@ -428,8 +434,7 @@ final class GeminiAccount: ObservableObject {
                            picked.lowercased() != actual.lowercased() {
                             notice = "You picked \(picked); Google signed in \(actual)."
                         }
-                        if let settings = SettingsWindow.shared.window, settings.isVisible { settings.makeKeyAndOrderFront(nil) }
-                        NSApp.activate()
+                        revealSettings()
                         // The sign-in's header can end before the plan's
                         // line; read it again once this login has stopped.
                         if identity?.plan == nil { Task { await self.identify(permit: permit) } }
@@ -444,7 +449,7 @@ final class GeminiAccount: ObservableObject {
                         restarted = true
                         signer.stop()
                         do { try signer.start(binary: binary, profile: profile,
-                                              base: ProcessInfo.processInfo.environment, switching: false, signingIn: true, permit: permit) }
+                                              base: loginEnvironment(), switching: false, signingIn: true, permit: permit) }
                         catch { trouble = error.localizedDescription; return }
                     } else { trouble = "Antigravity closed its sign-in. Press Sign In to try again."; return }
                 }

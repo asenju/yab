@@ -162,7 +162,14 @@ jobs:
             echo "::warning::No focused suite mapping; this step supplies no targeted proof. The advisory full suite runs only on main, not pull requests."
             exit 0
           fi
-          swift test --jobs 3 --filter "$filter" 2>&1 | tee swift-test.log
+          # These sign-in suites share the main actor and process-wide account
+          # state with each other and with browser fixtures. Serialize the
+          # selected tests when either is present, keeping the same filter.
+          case "$filter" in
+            *GeminiACPTests*|*GeminiAccountsTests*) set -- --no-parallel ;;
+            *) set -- ;;
+          esac
+          swift test --jobs 3 "$@" --filter "$filter" 2>&1 | tee swift-test.log
           # Nonempty is only a minimum; retain the log for actual per-suite review.
           python3 "$selector" --verify-log swift-test.log
       - name: Keep the log

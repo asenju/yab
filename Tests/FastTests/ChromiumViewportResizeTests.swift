@@ -47,7 +47,8 @@ struct ChromiumViewportResizeTests {
         stage.layoutSubtreeIfNeeded()
         #expect(page.frame.size == before, "The panel's first transaction must not resize the page")
         #expect(stage.benchGeometry()["following"] as? Bool == true)
-        _ = try await Loaded.until(2) { stage.benchGeometry()["viewportPending"] as? Bool == true }
+        let requested = try await Loaded.until(2) { stage.benchGeometry()["viewportPending"] as? Bool == true }
+        try #require(requested, "The coordinator must request a viewport before we test backpressure")
         let pending = page.frame
         stage.needsLayout = true
         stage.layoutSubtreeIfNeeded()

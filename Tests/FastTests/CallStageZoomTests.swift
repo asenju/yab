@@ -3,22 +3,22 @@ import Testing
 import WebKit
 @testable import Fast
 
-// The call window on Zoom's web client: CallStage read over pages saved
-// from a live call on 2026-10-13 (evals/calls/zoom/snapshots, names made
-// up: Ann Host is you, Test Guest the other). A changed Zoom client shows
-// here first, by which state lost which control.
-private let zoomSnapshotsDir = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
-    .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("evals/calls/zoom/snapshots")
-private var hasZoomSnapshots: Bool {
-    ["participants-panel.html", "guest-hand-muted-chat-tip.html", "chat-open.html", "me-muted.html"].allSatisfy {
-        FileManager.default.fileExists(atPath: zoomSnapshotsDir.appendingPathComponent($0).path)
-    }
-}
-
+// Ann Host is you and Test Guest is the other participant. The saved
+// states come from a live call on 2026-10-13. The public examples cover
+// the same interactions with a minimal DOM.
 @MainActor
-@Suite(.enabled(if: hasZoomSnapshots, "Requires private evals/calls/zoom/snapshots fixtures"))
+@Suite
 struct CallStageZoomTests {
-    static let snapshots = zoomSnapshotsDir
+    // Never mix a partial set of captures with the synthetic examples.
+    static let snapshots: URL = {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent()
+        let saved = root.appendingPathComponent("evals/calls/zoom/snapshots")
+        if FileManager.default.fileExists(atPath: saved.path) { return saved }
+        print("CallStageZoomTests using synthetic HTML in place of live captures")
+        return root.appendingPathComponent("Tests/Fixtures/Calls/zoom")
+    }()
+
 
     final class Loaded: NSObject, WKNavigationDelegate {
         var done: CheckedContinuation<Void, Never>?

@@ -16,6 +16,13 @@ TEST_DIRS = (('Tests', 'FastTests'), ('Tests', 'MailCoreTests'))
 SOURCES = (('Sources', 'Fast'), ('Sources', 'YabDesign'), ('Sources', 'MailCore'),
            ('Sources', 'YabStore'), ('Sources', 'YabUpdate'))
 
+# Fixture edits can change a test's result without changing any Swift.
+FIXTURE_SUITES = {
+    'Tests/Fixtures/Calls/slack': 'CallStageSlackTests',
+    'Tests/Fixtures/Calls/zoom': 'CallStageZoomTests',
+    'Tests/Fixtures/GeminiACP': 'GeminiACPTests',
+}
+
 # These suites exercise the source through a differently named feature.
 EXTRA_SUITES = {
     'Sources/Fast/ChromiumExtensionPackages.swift': {
@@ -90,7 +97,12 @@ def code_only(text):
                 closing = quote + hashes
                 end = at + len(quote)
                 while end < len(text):
-                    if text.startswith(closing, end) and text[max(0, end - len(hashes) - 1):end] != '\\' + hashes:
+                    # Consume the escape and its character as a pair. A
+                    # doubled backslash leaves the closing quote unescaped.
+                    if text.startswith('\\' + hashes, end):
+                        end += len(hashes) + 2
+                        continue
+                    if text.startswith(closing, end):
                         end += len(closing)
                         break
                     end += 1
@@ -191,6 +203,11 @@ def select(files, inventory):
     for file in files:
         path = Path(file)
         if file == 'Package.swift' or file == 'build.sh': return None
+        fixture = FIXTURE_SUITES.get(path.parent.as_posix())
+        if fixture:
+            if fixture not in inventory['suites']: return None
+            picked.add(fixture)
+            continue
         if path.suffix != '.swift': continue
         if path.parts[:2] in TEST_DIRS:
             found = inventory['files'].get(file, set())

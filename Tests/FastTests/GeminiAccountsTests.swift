@@ -261,7 +261,15 @@ struct GeminiAccountsTests {
                               styleMask: [.titled, .closable], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         BrowserWindows.shared.register(window, for: browser)
-        defer { signer.stop(); window.close() }
+        // Keep app window teardown out of this test. The host exited as
+        // the next test started. Exercise the real tab close below,
+        // not the application window's close notifications.
+        defer {
+            signer.stop()
+            window.orderOut(nil)
+            BrowserWindows.shared.forgetForTests(browser)
+            browser.letGo()
+        }
         signer.openPage(in: browser, choice: .another)
         let tab = try #require(browser.tabs.first { $0.address?.host == "accounts.google.com" || $0.pending?.host == "accounts.google.com" })
         #expect(signer.opened && !signer.closed)
@@ -280,7 +288,8 @@ struct GeminiAccountsTests {
 
     @Test func anUnverifiedSharedHeaderIsReplacedBeforeOAuthStarts() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("gemini-stale-header-" + UUID().uuidString)
-        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let home = root.appendingPathComponent("home")
+        try FileManager.default.createDirectory(at: home.appendingPathComponent("Library/Keychains"), withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }
         let binary = root.appendingPathComponent("agy-fixture")
         try #"""
@@ -297,6 +306,7 @@ struct GeminiAccountsTests {
         defer { fixture.close() }
         let account = GeminiAccount(binary: binary.path)
         defer { account.cancel() }
+        account.loginEnvironment = { ["HOME": home.path, "PATH": "/usr/bin:/bin"] }
         account.choice = .another
         #expect(account.signedIn != true)
         account.signIn(permit: try #require(fixture.consent.permit("gemini")),

@@ -3,21 +3,21 @@ import Testing
 import WebKit
 @testable import Fast
 
-// A Slack huddle, told Chrome (SiteAgent): its tab keeps only a bar with
-// Leave, its own window has the switches. CallStage finds Leave in both;
-// CallRelay reads the window's microphone and camera by Slack's labels.
-private let slackSnapshotsDir = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
-    .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("evals/calls/slack/snapshots")
-private var hasSlackSnapshots: Bool {
-    ["huddle-tab-bar.html", "huddle-window.html"].allSatisfy {
-        FileManager.default.fileExists(atPath: slackSnapshotsDir.appendingPathComponent($0).path)
-    }
-}
-
+// The window has the call controls. Its tab keeps only a Leave button.
+// CallRelay reads the window's microphone and camera by their labels.
 @MainActor
-@Suite(.enabled(if: hasSlackSnapshots, "Requires private evals/calls/slack/snapshots fixtures"))
+@Suite
 struct CallStageSlackTests {
-    static let snapshots = slackSnapshotsDir
+    // Never mix a partial set of captures with the synthetic examples.
+    static let snapshots: URL = {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent()
+        let saved = root.appendingPathComponent("evals/calls/slack/snapshots")
+        if FileManager.default.fileExists(atPath: saved.path) { return saved }
+        print("CallStageSlackTests using synthetic HTML in place of live captures")
+        return root.appendingPathComponent("Tests/Fixtures/Calls/slack")
+    }()
+
     static let address = URL(string: "https://app.slack.com/client/T01/C02")!
 
     final class Loaded: NSObject, WKNavigationDelegate {
