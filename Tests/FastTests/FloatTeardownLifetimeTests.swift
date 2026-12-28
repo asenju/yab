@@ -188,18 +188,20 @@ struct FloatTeardownLifetimeTests {
             let floater = Floater(), page = fixture.page()
             let panel = try await fixture.lift(page, with: floater, whole: whole)
             let oldGround = try #require(panel.contentView)
+            // Start with A at rest. Its entrance can outlast the first lift.
+            try await Self.eventually { oldGround.layer?.animation(forKey: "appear") == nil }
             let began = ProcessInfo.processInfo.systemUptime
             floater.release()
             floater.drop()
+            // Space the releases while the panel is spare. Waiting during
+            // B's entrance can delay the main queue past the setup deadline.
+            let wait = max(0, began + 0.2 - ProcessInfo.processInfo.systemUptime)
+            await Self.after(wait)
             // Do not await B's arrival: an occluded reused panel can still
-            // be waiting for its0.3s fallback when B itself is sent home.
+            // be waiting for its 0.3 s fallback when B itself is sent home.
             floater.lift(page, shape: CGSize(width: 440, height: 247), whole: whole)
             let newGround = try #require(panel.contentView)
             try #require(newGround !== oldGround && panel.alphaValue > 0)
-            // Leave a measurable gap between the actual0.4s deadlines. A
-            // starved host is an invalid fixture, never synthetic success.
-            let wait = max(0, began + 0.2 - ProcessInfo.processInfo.systemUptime)
-            await Self.after(wait)
             try #require(ProcessInfo.processInfo.systemUptime < began + 0.3)
             let releasedB = ProcessInfo.processInfo.systemUptime
             let parent = page.superview, window = page.window
