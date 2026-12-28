@@ -390,12 +390,12 @@ final class MailRecall {
     var running: Bool { building != nil }
 
     /// Every account's memory, summed, read off the main thread.
-    func progress() async -> MailMemoryProgress? {
+    func progress() async -> (coverage: MailMemoryCoverage, bytes: Int64)? {
         let memories = kept.values.map(\.memory)
         guard !memories.isEmpty else { return nil }
         return await Task.detached(priority: .utility) {
-            let all = memories.map { $0.progress() }
-            return all.dropFirst().reduce(all[0], +)
+            let all = memories.map { $0.coverage() }
+            return (all.dropFirst().reduce(all[0], +), memories.reduce(Int64(0)) { $0 + $1.bytes })
         }.value
     }
 
@@ -421,13 +421,13 @@ final class MailRecall {
             hits += memory.ask(asked, embedder: embedder, from: from, after: after, before: before, limit: limit).map { (account, $0) }
         }
         hits.sort { $0.hit.score > $1.hit.score }
-        let all = memories.map { $0.1.progress() }
-        let progress = all.dropFirst().reduce(all.first ?? MailMemoryProgress(), +)
+        let all = memories.map { $0.1.coverage() }
+        let progress = all.dropFirst().reduce(all.first ?? .empty, +)
         return said(Array(hits.prefix(limit)), progress: progress, question: question)
     }
 
     /// The pieces found, a mail a paragraph, its id, date and people first.
-    nonisolated static func said(_ hits: [(account: String, hit: MailMemoryHit)], progress: MailMemoryProgress, question: String) -> String {
+    nonisolated static func said(_ hits: [(account: String, hit: MailMemoryHit)], progress: MailMemoryCoverage, question: String) -> String {
         let reach = progress.built
             ? "Searched Yab's memory of the user's mail: all \(progress.mails.formatted()) mails of the last 5 years."
             : progress.about > 0
@@ -549,12 +549,12 @@ struct MailMemoryRow: View {
     let agentsOn: Bool
     @AppStorage("mail.memory", store: Store.settings) private var on = true
     @AppStorage("mail.memory.paused", store: Store.settings) private var paused = false
-    @State private var progress: MailMemoryProgress?
+    @State private var progress: (coverage: MailMemoryCoverage, bytes: Int64)?
 
     var body: some View {
         SettingsRow("Let agents search all your mail", detail: detail) {
             HStack(spacing: 12) {
-                if on, agentsOn, let progress, !progress.built, progress.mails > 0 {
+                if on, agentsOn, let progress = progress?.coverage, !progress.built, progress.mails > 0 {
                     Button(paused ? "Resume" : "Pause") { paused.toggle() }
                         .settingsButton(.quiet)
                 }
@@ -580,8 +580,8 @@ struct MailMemoryRow: View {
         guard agentsOn, on else {
             return "Index up to five years of mail on this Mac for content search. The index stays local."
         }
-        guard let progress, progress.mails > 0 else { return "Starts after mail syncs, while this Mac is idle and on power." }
-        let size = ByteCountFormatter.string(fromByteCount: progress.bytes, countStyle: .file)
+        guard let (progress, bytes) = progress, progress.mails > 0 else { return "Starts after mail syncs, while this Mac is idle and on power." }
+        let size = ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
         if progress.built { return "\(progress.mails.formatted()) mails from the last five years, \(size) on this Mac." }
         let indexed = progress.about > 0
             ? "Indexed \(progress.mails.formatted()) of about \(max(progress.about, progress.mails).formatted()) mails"
