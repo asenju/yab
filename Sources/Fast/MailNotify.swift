@@ -322,7 +322,7 @@ final class MailNotify: ObservableObject {
                 let placed = sort.place(came, me: store.me, answers: sort.answers(store, among: Array(new), now: now), now: now)
                 inbox = inbox.filter { thread in placed.home[thread.id].map { sort.rules[$0].notify } ?? true }
             }
-            threads = inbox.map { ($0, store.sensed($0.id)) }
+            threads = inbox.map { ($0, $0.last > since ? store.sensed($0.id) : nil) }
         }
         let me = store.me
         let said = store.notified()
