@@ -328,7 +328,7 @@ extension Browser {
             query.stock.threadPages = nil
             query.stock.threadChosen = nil
             askHistory()
-            Diary.shared.outline { [weak self] outline in
+            Diary.shared.outline(sitesOnly: true) { [weak self] outline in
                 guard let self, self.query.place == .history else { return }
                 self.query.stock.sites = (outline["sites"] as? [[String: Any]] ?? []).compactMap { site in
                     guard let host = site["host"] as? String else { return nil }
