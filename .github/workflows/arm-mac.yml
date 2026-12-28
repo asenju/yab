@@ -1,0 +1,58 @@
+name: Apple silicon tests (advisory)
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: arm-mac-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  YAB_SIGN_IDENTITY: "-"
+
+jobs:
+  # The full suite can stall on a clean Mac. Record native coverage first,
+  # then run everything in a separate process on the same build.
+  full-suite:
+    name: Full swift test (advisory)
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/cache@v4
+        with:
+          path: .build
+          key: spm-test-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Package.swift', 'Package.resolved') }}-${{ github.sha }}
+          restore-keys: |
+            spm-test-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Package.swift', 'Package.resolved') }}-
+      - name: Build tests
+        id: build
+        run: swift build --build-tests --jobs 3
+      - name: Native updater and engine selection
+        shell: bash -e -o pipefail {0}
+        run: |
+          test "$(uname -m)" = arm64
+          swift test --skip-build --filter 'UpdaterTests|PageEngineSelectionTests' 2>&1 | tee native-test.log
+          python3 scripts/runs/tests_for.py --verify-mixed-log native-test.log
+      - name: All tests
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        shell: bash -e -o pipefail {0}
+        run: |
+          swift test --skip-build --no-parallel 2>&1 | tee swift-test.log
+          python3 scripts/runs/tests_for.py --verify-mixed-log swift-test.log
+      - name: Keep the log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: full-swift-test-log
+          path: |
+            native-test.log
+            swift-test.log
+          retention-days: 14
+          if-no-files-found: ignore

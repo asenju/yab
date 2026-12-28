@@ -242,13 +242,35 @@ def completed_nonempty(log):
     return any(int(count) > 0 for count in swift + legacy)
 
 
+def completed_mixed(log):
+    """The XCTest aggregate alone can survive a truncated Swift Testing run."""
+    aggregate = re.search(
+        r"^Test Suite '(?:All|Selected) tests' passed at [^\n]+\n"
+        r"\s*Executed (\d+) tests?, with (?:(\d+) tests? skipped and )?0 failures",
+        log, re.MULTILINE)
+    if not aggregate or int(aggregate[1]) <= int(aggregate[2] or 0):
+        return False
+    swift = log[aggregate.end():]
+    summary = re.search(r'^✔ Test run with [1-9]\d* tests?(?: in \d+ suites?)? passed after ', swift, re.MULTILINE)
+    if not summary or re.search(r'^✘ (?:Test|Suite) ', swift, re.MULTILINE):
+        return False
+    return bool(re.search(r'^✔ Test .+ passed after ', swift[:summary.start()], re.MULTILINE))
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--root', type=Path, default=ROOT)
     parser.add_argument('--since', default='origin/main')
-    parser.add_argument('--verify-log', type=Path)
+    verify = parser.add_mutually_exclusive_group()
+    verify.add_argument('--verify-log', type=Path)
+    verify.add_argument('--verify-mixed-log', type=Path)
     parser.add_argument('paths', nargs='*')
     args = parser.parse_args(argv)
+    if args.verify_mixed_log:
+        if completed_mixed(args.verify_mixed_log.read_text(errors='replace')):
+            return 0
+        print('Expected completed, nonempty passes from both XCTest and Swift Testing.', file=sys.stderr)
+        return 2
     if args.verify_log:
         if completed_nonempty(args.verify_log.read_text()):
             return 0
