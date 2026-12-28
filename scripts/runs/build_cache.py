@@ -34,9 +34,15 @@ def read(path):
         return {}
 
 
-def source_inputs(root):
+def source_inputs(root, *, include_tests=False):
     paths = [root / "Package.swift", root / "Package.resolved"]
-    paths.extend((root / "Sources").rglob("*"))
+    # Package.swift also builds the client outside Sources. A filtered
+    # swift test compiles both test targets and their shared mail fakes.
+    folders = ["Sources", "YabCore/Client/Sources"]
+    if include_tests:
+        folders.extend(["Tests/FastTests", "Tests/MailCoreTests", "Tests/MailCoreFakes"])
+    for folder in folders:
+        paths.extend((root / folder).rglob("*"))
     result = {}
     for path in sorted(paths):
         info = path.lstat() if path.exists() else None
@@ -49,10 +55,10 @@ def source_inputs(root):
     return result
 
 
-def prepare_sources(root, manifest):
+def prepare_sources(root, manifest, *, include_tests=False):
     previous = read(manifest).get("files", {})
     restored = 0
-    for name, current in source_inputs(root).items():
+    for name, current in source_inputs(root, include_tests=include_tests).items():
         old = previous.get(name, {}) if isinstance(previous, dict) else {}
         if not isinstance(old, dict):
             continue
@@ -73,8 +79,8 @@ def prepare_sources(root, manifest):
     print("source cache: restored %d unchanged input timestamps" % restored)
 
 
-def record_sources(root, manifest):
-    save(manifest, {"files": source_inputs(root)})
+def record_sources(root, manifest, *, include_tests=False):
+    save(manifest, {"files": source_inputs(root, include_tests=include_tests)})
 
 
 def icon_key(root, step, minimum, toolchain):
@@ -301,7 +307,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     for name in ("prepare-sources", "record-sources"):
-        commands.add_parser(name).add_argument("manifest", type=Path)
+        cmd = commands.add_parser(name)
+        cmd.add_argument("manifest", type=Path)
+        cmd.add_argument("--include-tests", action="store_true")
     key_command = commands.add_parser("app-key")
     key_command.add_argument("config")
     key_command.add_argument("arch", nargs="?", default="")
@@ -323,9 +331,9 @@ def main():
     args = parser.parse_args()
     root = Path.cwd()
     if args.command == "prepare-sources":
-        prepare_sources(root, args.manifest)
+        prepare_sources(root, args.manifest, include_tests=args.include_tests)
     elif args.command == "record-sources":
-        record_sources(root, args.manifest)
+        record_sources(root, args.manifest, include_tests=args.include_tests)
     elif args.command == "icon-key":
         actool = Path(subprocess.check_output(["xcrun", "--find", "actool"], text=True).strip())
         version = subprocess.check_output(["xcodebuild", "-version"], text=True)

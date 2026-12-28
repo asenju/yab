@@ -67,8 +67,10 @@ jobs:
             base="$(git rev-parse --verify --quiet 'HEAD~1^{commit}' || true)"
           fi
           echo "ref=$base" >> "$GITHUB_OUTPUT"
-      - name: Suite selector regression tests
-        run: python3 .github/tests/test_tests_for.py
+      - name: Suite selector and build cache regression tests
+        run: |
+          python3 .github/tests/test_tests_for.py
+          python3 .github/tests/test_build_cache.py
       # Every changed Swift file parses (scripts/swift-parse-check, as the
       # pre-commit hook does for staged files).
       - name: Swift parse check
@@ -126,13 +128,13 @@ jobs:
       # A checkout gives unchanged files new modification times. Reuse the
       # previous build's times only for matching content and permissions.
       - name: Restore unchanged source timestamps
-        run: python3 scripts/runs/build_cache.py prepare-sources .build/test-inputs.json
+        run: python3 scripts/runs/build_cache.py prepare-sources .build/test-inputs.json --include-tests
       # Limit compiler concurrency on the hosted Intel Mac.
-      # The mail engine first: it builds without the app and fails fast.
+      # SwiftPM builds all test targets before applying this filter.
       - name: MailCore tests
         run: swift test --jobs 3 --filter MailCoreTests
       - name: Record source timestamps for the next build
-        run: python3 scripts/runs/build_cache.py record-sources .build/test-inputs.json
+        run: python3 scripts/runs/build_cache.py record-sources .build/test-inputs.json --include-tests
       # Select committed changes using the public helper shipped by the export.
       # Selector errors must not masquerade as successful empty coverage.
       - name: Suites for the changed files
