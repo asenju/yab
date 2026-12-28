@@ -1508,8 +1508,14 @@ final class MailDesk: ObservableObject {
     private static func later(_ engine: MailCenter.Engine, now: Date) -> [Row] {
         let store = engine.store.off
         var out: [Row] = []
-        for snooze in store.snoozes() {
-            guard let thread = store.thread(snooze.thread) else { continue }
+        let snoozes = store.snoozes()
+        // threads(ids:) sorts by last message. Keep snooze order for ties.
+        var byID: [String: MailThread] = [:]
+        if snoozes.count > 1 {
+            for thread in store.threads(ids: snoozes.map(\.thread)) { byID[thread.id] = thread }
+        }
+        for snooze in snoozes {
+            guard let thread = snoozes.count == 1 ? store.thread(snooze.thread) : byID[snooze.thread] else { continue }
             out.append(row(thread, account: engine.account, when: snooze.why, snoozed: true, at: snooze.until ?? .distantFuture))
         }
         for op in store.allOps() where op.kind == .send && op.notBefore.timeIntervalSince(now) > 30 {
