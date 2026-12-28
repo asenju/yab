@@ -439,6 +439,22 @@ class PublicSuiteSelectionTests(unittest.TestCase):
         self.assertTrue(selector.completed_nonempty('Test run with 9 tests in 1 suite passed'))
         self.assertTrue(selector.completed_nonempty('Executed 4 tests, with 0 failures (0 unexpected)'))
 
+    def test_mixed_log_requires_both_runners_to_finish_and_do_work(self):
+        legacy = ("Test Suite 'All tests' passed at 2026-12-28 00:02:15.098.\n"
+                  "\t Executed 347 tests, with 3 tests skipped and 0 failures (0 unexpected)\n")
+        passed = '✔ Test example() passed after 0.001 seconds.\n'
+        summary = '✔ Test run with 1 test in 1 suite passed after 0.001 seconds.\n'
+        self.assertTrue(selector.completed_mixed(legacy + passed + summary))
+        selected = legacy.replace('All tests', 'Selected tests').replace('3 tests skipped and ', '')
+        self.assertTrue(selector.completed_mixed(selected + passed + summary))
+        for log in (legacy + passed, legacy + summary, passed + summary,
+                    legacy.replace('347', '3') + passed + summary,
+                    legacy.replace('All tests', 'ExampleTests') + passed + summary,
+                    legacy + passed + summary.replace('1 test', '0 tests'),
+                    legacy + passed + '✘ Test another() recorded an issue\n' + summary):
+            with self.subTest(log=log):
+                self.assertFalse(selector.completed_mixed(log))
+
     def test_missing_exported_helper_fails_the_actual_workflow_step(self):
         workflow = (ROOT / '.github/workflows/ci.yml').read_text()
         block = workflow.split('      - name: Suites for the changed files\n', 1)[1]
