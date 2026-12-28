@@ -79,6 +79,17 @@ struct MailOffersTests {
         #expect(!offers(store, splits: [vip]).contains { $0.kind == .vip })
     }
 
+    @Test func neverVIPLeavesOtherOffersAlone() {
+        let replies = (0..<10).flatMap { pitch($0, answered: true) }
+        let store = store(unopened(8) + replies)
+        store.logActs("label", threads: (0..<10).map { "pitch\($0)" }, label: "Label_7", at: Self.now)
+        let all = offers(store)
+        #expect(all.map(\.kind) == [.vip, .hide, .label])
+        #expect(offers(store, declined: ["never:vip"]) == all.filter { $0.kind != .vip })
+        #expect(offers(store, declined: ["sender:other@example.org", "no:vip:other@example.org"]) == all)
+        #expect(offers(store, declined: ["fewer:vip"]) == all)
+    }
+
     // MARK: - by hand
 
     @Test func aLabelPutOnByHandIsOfferedASplit() throws {

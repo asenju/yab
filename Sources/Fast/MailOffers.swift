@@ -184,13 +184,15 @@ enum MailOffers {
         }
 
         // Whom you answer within the hour, nearly always.
-        let vip = splits.first { $0.id == "vip" }?.rules ?? []
-        for (address, said) in store.answers(since: now.addingTimeInterval(-90 * 86_400), limit: vipOf.of) where said.waits.count >= vipOf.of {
-            let quick = said.waits.filter { $0.map { $0 <= 3600 } ?? false }.count
-            guard quick >= min(vipOf.of, vipOf.answered + fewer(.vip) - 1), !names(address, in: vip) else { continue }
-            var offer = MailOffer(kind: .vip, account: account, key: address, name: named(said.name, address), count: quick)
-            offer.detail = said.waits.count
-            out.append(offer)
+        if !declined.contains("never:" + MailOffer.Kind.vip.rawValue) {
+            let vip = splits.first { $0.id == "vip" }?.rules ?? []
+            for (address, said) in store.answers(since: now.addingTimeInterval(-90 * 86_400), limit: vipOf.of) where said.waits.count >= vipOf.of {
+                let quick = said.waits.filter { $0.map { $0 <= 3600 } ?? false }.count
+                guard quick >= min(vipOf.of, vipOf.answered + fewer(.vip) - 1), !names(address, in: vip) else { continue }
+                var offer = MailOffer(kind: .vip, account: account, key: address, name: named(said.name, address), count: quick)
+                offer.detail = said.waits.count
+                out.append(offer)
+            }
         }
 
         // What you did by hand this month: labels again and again, a thread
