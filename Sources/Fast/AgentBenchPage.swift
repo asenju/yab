@@ -960,6 +960,8 @@ extension Bench {
             + browser.parkedTabs.filter { $0.stays && session != nil && $0.guest == session }
         let listed = assistant == nil ? users + home
             : users.filter { !$0.bench } + browser.everyTab.filter { $0.bench && agents.session($0.agent)?.assistantID == assistant }
+        let includeSpace = c.request["includeSpace"] as? Bool == true
+        lazy var sharedSpaces = browser.spaces.filter { browser.showsShared($0.id) }.map(\.name)
         var seen: Set<Tab.ID> = []
         let rows = listed.compactMap { tab -> [String: Any]? in
             guard seen.insert(tab.id).inserted else { return nil }
@@ -979,10 +981,13 @@ extension Bench {
             row["visible"] = browser.tabs.contains { $0 === tab }
             // Only name rows already admitted above. A shared pin must not tell
             // a single-Space assistant which other Space is on screen.
-            if grant?.allSpaces == true || c.request["includeSpace"] as? Bool == true {
+            if grant?.allSpaces == true || includeSpace {
                 let space = grant?.selectedSpace(in: browser.spaces)
                     ?? (browser.tabs.contains { $0 === tab } ? browser.spaceID : browser.spaceHolding(tab.id))
                 row["space"] = browser.spaces.first { $0.id == space }?.name ?? ""
+                if includeSpace, tab.everywhere != nil, grant == nil || grant?.allSpaces == true {
+                    row["spaces"] = sharedSpaces
+                }
             }
             return row
         }

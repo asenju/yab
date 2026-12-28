@@ -261,6 +261,57 @@ struct SharedPinsTests {
         #expect(Session.read(space: Space.pinsID).tabs.count == 8)
     }
 
+    @MainActor @Test func aSharedPinMatchesOnlySpacesTheCallerCanSee() {
+        let world = World()
+        defer { world.close() }
+        let browser = world.browser
+        let work = world.space("Work"), client = world.space("Client", own: true)
+        world.share(true)
+        let pin = world.page("https://shared.example.test/")
+        let carried = world.page("https://carried.example.test/")
+        browser.lay([pin, carried])
+        browser.pin([pin, carried])
+        let bench = Bench()
+        func rows(_ session: String? = nil) -> [[String: Any]] {
+            var request: [String: Any] = ["includeSpace": true]
+            if let session { request["session"] = session }
+            var result: [[String: Any]] = []
+            bench.handleAgentTabs(AgentCall(bench: bench, verb: "agent-tabs", request: request, browser: browser) {
+                result = $0["tabs"] as? [[String: Any]] ?? []
+            })
+            return result
+        }
+        func finds(_ space: String, in tabs: [[String: Any]]) -> Bool {
+            Mcp.tabList(tabs, ["space": space, "owner": "user"]).contains(Bench.short(pin))
+        }
+
+        #expect(finds("work", in: rows()))
+        carried.guest = "agent"
+        browser.switchSpace(to: client)
+        #expect(Mcp.tabList(rows(), ["space": "Client"]).contains(Bench.short(carried)))
+        #expect(finds("Personal", in: rows()))
+        #expect(finds("Work", in: rows()))
+        #expect(!finds("Client", in: rows()))
+
+        let session = Agents.shared.attach(name: "Shared pin filter")
+        let grant = AssistantGrant(id: Assistants.newID(), name: "Work", client: "work", space: work, made: Date())
+        Assistants.shared.keep(grant)
+        session.assistant = grant.id
+        defer { Agents.shared.detach(session.id); Assistants.shared.remove(grant.id) }
+        let scoped = rows(session.id)
+        #expect(finds("Work", in: scoped))
+        #expect(!finds("Personal", in: scoped))
+        #expect(scoped.allSatisfy { $0["spaces"] == nil })
+        Assistants.shared.update(grant.id) { $0.allSpaces = true }
+        let all = rows(session.id)
+        #expect(finds("Work", in: all))
+        #expect(finds("Personal", in: all))
+        #expect(!finds("Client", in: all))
+        #expect(Mcp.tabList(all, ["space": "Client"]).contains(Bench.short(carried)))
+        Assistants.shared.update(grant.id) { $0.selectSpace(client) }
+        #expect(!finds("Work", in: rows(session.id)))
+    }
+
     @MainActor @Test func nativeContextListsAParkedSharedPinOnceAndMarksItsScope() throws {
         let world = World()
         defer { world.close() }

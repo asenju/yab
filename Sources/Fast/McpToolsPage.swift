@@ -511,8 +511,15 @@ extension Mcp {
         func whose(_ tab: [String: Any]) -> String { tab["whose"] as? String ?? (tab["bench"] as? Bool == true ? "agent" : "user") }
         let space = (input["space"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         let owner = input["owner"] as? String
+        func spaceName(_ tab: [String: Any]) -> String {
+            // A pin can also be on screen in a space with separate sign-ins
+            // while an agent works in it.
+            let current = said(tab, "space")
+            guard !space.isEmpty, let spaces = tab["spaces"] as? [String] else { return current }
+            return spaces.first { $0.caseInsensitiveCompare(space) == .orderedSame } ?? current
+        }
         let found = tabs.filter { tab in
-            if !space.isEmpty, said(tab, "space").caseInsensitiveCompare(space) != .orderedSame { return false }
+            if !space.isEmpty, spaceName(tab).caseInsensitiveCompare(space) != .orderedSame { return false }
             if let owner {
                 switch owner {
                 case "user", "yours": if whose(tab) != owner { return false }
@@ -533,7 +540,8 @@ extension Mcp {
             let front = tab["active"] as? Bool == true ? " (in front)" : ""
             let shared = tab["inEverySpace"] as? Bool == true ? " (in every shared-sign-in space)" : ""
             let parked = tab["visible"] as? Bool == false ? " (parked)" : ""
-            let space = said(tab, "space").isEmpty ? "" : " (space: \(said(tab, "space")))"
+            let name = spaceName(tab)
+            let space = name.isEmpty ? "" : " (space: \(name))"
             return "\(tab["id"] ?? "") [\(whose(tab))]\(front)\(shared)\(parked)\(space) \(cut(said(tab, "title"), at: 60)), \(cut(said(tab, "url"), at: 80))"
         }
         if shown.count < found.count {
