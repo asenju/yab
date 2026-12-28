@@ -388,23 +388,23 @@ export class Account extends DurableObject<Cloudflare.Env> {
   }
 
   private catchUp(ws: WebSocket, cursor: number) {
-    for (;;) {
-      const rows = this.sql
-        .exec<Item>("SELECT name, version, seq, blob FROM records WHERE seq > ? ORDER BY seq LIMIT ?", cursor, BATCH + 1)
-        .toArray();
-      const items: Item[] = [];
-      let bytes = 0;
-      for (const row of rows.slice(0, BATCH)) {
-        if (items.length > 0 && bytes + row.blob.length > BATCH_BYTES) break;
-        items.push(row);
-        bytes += row.blob.length;
+    const rows = this.sql.exec<Item>("SELECT name, version, seq, blob FROM records WHERE seq > ? ORDER BY seq", cursor);
+    let items: Item[] = [];
+    let bytes = 0;
+    for (const row of rows) {
+      // The next row proves there is more and starts the next batch without a second read.
+      if (items.length === BATCH || (items.length > 0 && bytes + row.blob.length > BATCH_BYTES)) {
+        ws.send(JSON.stringify({ t: "changes", items, cursor, more: true }));
+        items = [];
+        bytes = 0;
       }
-      const more = rows.length > items.length;
-      // Nothing new: the cursor is the server's current seq.
-      cursor = items.length ? items[items.length - 1].seq : this.num("seq");
-      ws.send(JSON.stringify({ t: "changes", items, cursor, more }));
-      if (!more) return;
+      items.push(row);
+      bytes += row.blob.length;
+      cursor = row.seq;
     }
+    // Nothing new: the cursor is the server's current seq.
+    if (!items.length) cursor = this.num("seq");
+    ws.send(JSON.stringify({ t: "changes", items, cursor, more: false }));
   }
 
   private sendPresence(ws: WebSocket, device: string) {
