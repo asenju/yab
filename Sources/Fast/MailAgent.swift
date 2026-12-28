@@ -1054,6 +1054,10 @@ enum MailAgent {
     /// the person's labels on it by their names (`labels`, by id).
     /// Its id is account|thread, as mail_read and a row's url take it.
     static func describe(_ thread: MailThread, account: String, now: Date, labels: [String: String] = [:]) -> String {
+        describe(thread.line, account: account, now: now, labels: labels)
+    }
+
+    static func describe(_ thread: MailThread.Line, account: String, now: Date, labels: [String: String] = [:]) -> String {
         let who = thread.people.map(\.said).prefix(3).joined(separator: ", ")
         let days = Int(now.timeIntervalSince(thread.last) / 86_400)
         let age = days == 0 ? "today" : "\(days)d ago"
