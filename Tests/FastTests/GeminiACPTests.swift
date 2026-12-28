@@ -34,10 +34,12 @@ struct GeminiACPTests {
             try GeminiLogin.browserScript.write(to: browser, atomically: true, encoding: .utf8)
             try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: browser.path)
         }
-        func start(switching: Bool = false, limit: TimeInterval = 3) throws {
+        // Use the same opening deadline as the app. Only the no-URL case
+        // drives the clock itself, after observing the authentication request.
+        func start(switching: Bool = false) throws {
             try client.start(binary: binary.path, environment: ["PATH": "/usr/bin:/bin", "HOME": root.path,
                 "BROWSER": root.appendingPathComponent("browser").path, "YAB_GEMINI_PAGE": page.path],
-                cwd: root, page: page, switching: switching, permit: try #require(consent.consent.permit("gemini")), openingLimit: limit)
+                cwd: root, page: page, switching: switching, permit: try #require(consent.consent.permit("gemini")))
         }
         func close() {
             client.stop(); consent.close()
@@ -73,7 +75,8 @@ struct GeminiACPTests {
     }
 
     private func until(_ condition: () -> Bool) async -> Bool {
-        let end = Date().addingTimeInterval(5)
+        // Allow the client to report its own opening failure before giving up.
+        let end = Date().addingTimeInterval(16)
         while !condition(), Date() < end { try? await Task.sleep(for: .milliseconds(20)) }
         return condition()
     }
@@ -148,7 +151,7 @@ struct GeminiACPTests {
             #expect(fixture.client.url == nil)
             trigger.finish()
         } else {
-            try fixture.start(switching: ["logout-error", "no-logout"].contains(mode), limit: 15)
+            try fixture.start(switching: ["logout-error", "no-logout"].contains(mode))
         }
         #expect(await until { if case .failed = fixture.client.state { return true }; return false }, fixture.diagnostic())
         if case .failed(let message) = fixture.client.state { #expect(message.lowercased().contains("try again.")) }
