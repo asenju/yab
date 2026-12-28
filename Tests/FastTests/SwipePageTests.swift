@@ -660,6 +660,8 @@ struct SwipePageTests {
             <div id=scroll style="position:fixed;bottom:0;width:300px;overflow:auto"><div style="width:1200px;height:10px"></div></div>
             <script>
             window.trustedWheels = 0;
+            window.wheelFrameReady = false;
+            requestAnimationFrame(() => requestAnimationFrame(() => { window.wheelFrameReady = true; }));
             const bar = document.getElementById('scroll'); bar.scrollLeft = 300;
             if ('\(policy)' === 'table') document.getElementById('target').scrollLeft = 300;
             window.addEventListener('wheel', e => {
@@ -671,11 +673,12 @@ struct SwipePageTests {
             </script></body></html>
             """, baseURL: URL(string: "https://swipe.example.test/"))
             let ready = try await Loaded.until(5, every: .milliseconds(25)) {
-                (try? await web.evaluateJavaScript("document.readyState === 'complete' && typeof trustedWheels === 'number'")) as? Bool == true
+                // The first frame must reach WebKit before the gesture starts.
+                // Leave the first wheel and the page's own listener untouched.
+                guard (try? await web.evaluateJavaScript("document.readyState === 'complete' && !document.hidden && window.wheelFrameReady === true")) as? Bool == true else { return false }
+                return (try? await web.evaluateJavaScript("typeof window.__yabSwipe?.begin === 'function'", in: nil, in: Web.world)) as? Bool == true
             }
             try #require(ready)
-            // The DOM can be ready before the first frame accepts native input.
-            _ = try await web.takeSnapshot(configuration: nil)
             var navigations = 0
             web.fromTitle = { "Previous tab" }
             web.onFrom = { navigations += 1 }
