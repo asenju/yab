@@ -670,10 +670,12 @@ struct SwipePageTests {
             }, {passive:false});
             </script></body></html>
             """, baseURL: URL(string: "https://swipe.example.test/"))
-            for _ in 0..<200 {
-                if (try? await web.evaluateJavaScript("document.readyState === 'complete' && typeof trustedWheels === 'number'")) as? Bool == true { break }
-                try await Task.sleep(for: .milliseconds(25))
+            let ready = try await Loaded.until(5, every: .milliseconds(25)) {
+                (try? await web.evaluateJavaScript("document.readyState === 'complete' && typeof trustedWheels === 'number'")) as? Bool == true
             }
+            try #require(ready)
+            // The DOM can be ready before the first frame accepts native input.
+            _ = try await web.takeSnapshot(configuration: nil)
             var navigations = 0
             web.fromTitle = { "Previous tab" }
             web.onFrom = { navigations += 1 }

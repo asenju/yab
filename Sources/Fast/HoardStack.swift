@@ -282,6 +282,7 @@ final class HoardStack: NSPanel {
             leaving = false
             orderOut(nil)
             phase.live = false
+            phase.out = false
             heightChanged(0)
             return
         }
