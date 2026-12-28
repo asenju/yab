@@ -401,11 +401,11 @@ public actor MailSync {
     /// thread not here at all (named by a search or by an agent) comes
     /// whole. Opened, its bodies stay (MailStore.prune).
     public func open(thread id: String) async throws {
-        let kept = store.messages(thread: id)
+        let kept = store.openStatus(thread: id)
         store.opened(id)
-        if kept.isEmpty || kept.contains(where: { $0.text == nil || $0.replyTo == nil || $0.unsubscribe == nil || ($0.files == nil && $0.attached != false) }) {
+        if kept.needsFetch {
             try await fetch(threads: [id], full: true)
-            store.noHeaders(kept.map(\.id))
+            store.noHeaders(kept.ids)
             MailOps.layOver(store)
         }
     }

@@ -480,6 +480,55 @@ struct MailSyncTests {
         #expect(fake.calls.last == "GET threads/tv")
     }
 
+    @Test func openingChecksPartsOnlyWhenFilesMightBeMissing() async throws {
+        let (store, gmail, fake) = world()
+        let sync = MailSync(store: store, gmail: gmail)
+        let sender = MailPerson(name: "", address: "sender@example.org")
+        let cached = MailMessage(id: "a", thread: "ready", from: sender, date: now, replyTo: [], text: "", files: [])
+        // A body kept before parts were recorded, but Gmail said there were no files.
+        let old = MailMessage(id: "b", thread: "ready", from: sender, date: now, replyTo: [], text: "", attached: false)
+        try #require(store.put([cached, old]))
+        try await sync.open(thread: "ready")
+        try await sync.open(thread: "ready")
+        #expect(fake.calls.isEmpty)
+        #expect(store.prune(keeping: [], before: now.addingTimeInterval(1)) == 0)
+
+        for attached: Bool? in [nil, true] {
+            let id = attached == nil ? "unknown" : "attached"
+            fake.add(.init(id: id, thread: id, from: sender.address, subject: "Test", body: "Fresh", at: now, labels: []))
+            try #require(store.put([MailMessage(id: id, thread: id, from: sender, date: now, replyTo: [], text: "", attached: attached)]))
+            try await sync.open(thread: id)
+            try await sync.open(thread: id)
+            #expect(store.message(id)?.text == "Fresh")
+        }
+        #expect(fake.calls == ["GET threads/unknown", "GET threads/attached"])
+    }
+
+    @Test func openingKeepsUnknownHeadersUntilGmailAnswers() async throws {
+        let (store, gmail, fake) = world()
+        let sync = MailSync(store: store, gmail: gmail)
+        let sender = MailPerson(name: "", address: "sender@example.org")
+        let reply = MailMessage(id: "a", thread: "gone", from: sender, date: now, text: "", files: [])
+        try #require(store.put([reply]))
+        fake.failures = [401]
+        await #expect(throws: MailTrouble.signedOut) { try await sync.open(thread: "gone") }
+        #expect(store.unknownHeaders(limit: 10) == ["a"])
+        #expect(store.prune(keeping: [], before: now.addingTimeInterval(1)) == 0)
+        // A 404 settles the missing Reply-To for both messages.
+        var second = reply
+        second.id = "b"
+        try #require(store.put([second]))
+        try await sync.open(thread: "gone")
+        #expect(store.unknownHeaders(limit: 10).isEmpty)
+        try await sync.open(thread: "gone")
+        // A missing List-Unsubscribe alone also calls for a fetch.
+        let list = MailMessage(id: "c", thread: "list", from: sender, date: now, listUnsubscribe: true, replyTo: [], text: "", files: [])
+        try #require(store.put([list]))
+        try await sync.open(thread: "list")
+        #expect(store.message("c")?.unsubscribe == "")
+        #expect(fake.calls == ["GET threads/gone", "GET threads/gone", "GET threads/list"])
+    }
+
     @Test func gmailGivesTwentyFiveAtATime() async throws {
         let (store, gmail, fake) = world()
         for n in 0..<30 {
