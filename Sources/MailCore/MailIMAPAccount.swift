@@ -645,16 +645,20 @@ public actor MailIMAPAccount: MailProvider, MailSyncing {
             if let wanted = asked.folders { return wanted.contains((label ?? "").lowercased()) }
             return asked.anywhere || (label != "TRASH" && label != "SPAM")
         }
-        var found: [(folder: IMAPFolder, uid: Int64)] = []
+        var found: [(folder: IMAPFolder, uids: [Int64])] = []
         for folder in folders {
             let uids = try await on { client -> [Int64] in
                 if await client.selected != folder.name { try await client.select(folder.name) }
                 return try await client.search(pieces: asked.pieces.isEmpty ? [.raw("ALL")] : asked.pieces)
             }
-            found += uids.map { (folder, $0) }
+            found.append((folder, uids))
         }
         // Those not here, the newest UIDs of each folder first, by their headers.
-        let missing = found.filter { places.id(folder: $0.folder.name, uid: $0.uid) == nil }
+        var missing: [(folder: IMAPFolder, uid: Int64)] = []
+        for (folder, uids) in found {
+            let ids = places.ids(folder: folder.name, uids: uids)
+            for (uid, id) in zip(uids, ids) where id == nil { missing.append((folder, uid)) }
+        }
         var brought = 0
         for (name, here) in Dictionary(grouping: missing, by: { $0.folder.name }) {
             guard brought < take, let folder = folders.first(where: { $0.name == name }) else { continue }
@@ -670,7 +674,8 @@ public actor MailIMAPAccount: MailProvider, MailSyncing {
             brought += messages.count
         }
         if brought > 0 { MailOps.layOver(store) }
-        let ids = found.compactMap { places.id(folder: $0.folder.name, uid: $0.uid) }
+        // A fetch can also change places that were known before it started.
+        let ids = found.flatMap { places.ids(folder: $0.folder.name, uids: $0.uids).compactMap { $0 } }
         var seen = Set<String>()
         let threads = ids.compactMap { store.message($0) }.sorted { $0.date > $1.date }.map(\.thread).filter { seen.insert($0).inserted }
         return (threads, missing.count > brought)
@@ -1070,6 +1075,35 @@ final class MailIMAPPlaces: @unchecked Sendable {
 
     func id(folder: String, uid: Int64) -> String? {
         locked { $0.string("SELECT id FROM places WHERE folder = ? AND uid = ?", [folder, uid]) }
+    }
+
+    /// One result per UID, in SEARCH order, including repeats and missing headers.
+    func ids(folder: String, uids: [Int64]) -> [String?] {
+        if uids.count < 5 { return uids.map { id(folder: folder, uid: $0) } }
+        var result: [String?] = []
+        result.reserveCapacity(uids.count)
+        for start in stride(from: 0, to: uids.count, by: 400) {
+            let chunk = uids[start..<min(start + 400, uids.count)]
+            let values = Array(repeating: "(?)", count: chunk.count).joined(separator: ",")
+            let rows = locked { db in
+                db.query("""
+                    WITH wanted(uid) AS (VALUES \(values))
+                    SELECT wanted.uid, places.id FROM wanted
+                    LEFT JOIN places ON places.folder = ? AND places.uid = wanted.uid
+                    """, chunk.map { $0 as Any } + [folder])
+            } ?? []
+            // Even a missing UID gives a row. Retry a failed or partial read by key.
+            guard rows.count == chunk.count else {
+                result += chunk.map { id(folder: folder, uid: $0) }
+                continue
+            }
+            var byUID: [Int64: String] = [:]
+            for row in rows {
+                if let uid = row[0] as? Int64, let id = row[1] as? String { byUID[uid] = id }
+            }
+            result += chunk.map { byUID[$0] }
+        }
+        return result
     }
 
     func uids(folder: String) -> [Int64] {
