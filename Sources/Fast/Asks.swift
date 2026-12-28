@@ -1044,10 +1044,6 @@ extension Browser {
         // (MailtoPeek.swift), with an account to send it from.
         if clicked, url.scheme?.lowercased() == "mailto", let tab = tab(owning: page), mailto(url, from: tab) { return }
         guard let app = NSWorkspace.shared.urlForApplication(toOpen: url) else { return }
-        if clicked, ["mailto", "tel"].contains(url.scheme?.lowercased() ?? "") {
-            launch(url) { _ in }
-            return
-        }
         guard let tab = tab(owning: page) else {
             launch(url) { _ in }
             return
@@ -1057,12 +1053,15 @@ extension Browser {
         // An app can take time to launch. Keep the document that asked, not
         // whichever preview happens to be showing when Launch Services replies.
         let revision = tab.engineNavigationRevision
+        let started = tab.askedAt
+        let document = tab.devDocument
         let address = tab.address
         let preview = peeking === tab && !isLive(tab)
         let small = LinkWindow.owning(page: page)
         let opened: @MainActor (Bool) -> Void = { [weak self, weak tab, weak page, weak small] accepted in
             guard accepted, let self, let tab, let page, tab.builtPage === page,
                   tab.engineNavigationRevision == revision, tab.address == address,
+                  tab.askedAt == started, tab.devDocument == document,
                   outside.contains(where: { $0 === tab }) else { return }
             if preview, peeking === tab, !isLive(tab) {
                 closePeek()
@@ -1070,7 +1069,8 @@ extension Browser {
                 small?.closeAfterHandoff()
             }
         }
-        if Store.settings.bool(forKey: key) {
+        let direct = clicked && ["mailto", "tel"].contains(url.scheme?.lowercased() ?? "")
+        if direct || Store.settings.bool(forKey: key) {
             launch(url, opened)
             return
         }

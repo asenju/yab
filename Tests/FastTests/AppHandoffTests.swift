@@ -119,6 +119,49 @@ struct AppHandoffTests {
         }
     }
 
+    @Test func aLateAnswerCannotCloseAReloadOfTheSameAddress() throws {
+        for committed in [false, true] {
+            let world = World()
+            defer { world.close() }
+            world.peek()
+            world.page.restore(url: world.url, title: "Original")
+            let page = world.page.page
+            if committed { world.page.navigationStarted(nil) }
+            world.ask()
+            world.browser.answer(world.page, .yes(nil), remember: false)
+            let finish = try #require(world.finish)
+            // Either the reload starts during launch, or an in-flight reload commits.
+            if committed { world.page.navigationCommitted(nil) }
+            else { world.page.navigationStarted(nil) }
+            #expect(world.page.builtPage === page)
+            #expect(world.page.address == world.url)
+            finish(true)
+            #expect(world.browser.peeking === world.page)
+            #expect(!world.page.gone)
+        }
+    }
+
+    @Test(arguments: ["tel:+12025550123", "mailto:?subject=Test"])
+    func aClickedExternalLinkWaitsForSuccessWithoutAsking(_ link: String) throws {
+        for accepted in [false, true] {
+            let world = World()
+            defer { world.close() }
+            world.peek()
+            let url = try #require(URL(string: link))
+            var finish: (@MainActor (Bool) -> Void)?
+            world.browser.openElsewhere(url, from: world.page.page, clicked: true) { target, done in
+                #expect(target == url)
+                finish = done
+            }
+            #expect(world.page.asks.isEmpty)
+            #expect(world.browser.peeking === world.page)
+            let reply = try #require(finish)
+            reply(accepted)
+            #expect(world.page.gone == accepted)
+            #expect((world.browser.peeking === world.page) == !accepted)
+        }
+    }
+
     @Test func aRegularTabEvenInALivePeekStaysOpen() throws {
         let world = World()
         defer { world.close() }
