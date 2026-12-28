@@ -1682,20 +1682,37 @@ public final class MailStore: @unchecked Sendable {
 
     /// What was worked out about these threads, by thread.
     public func sensed(_ threads: [String]) -> [String: MailSensed] {
-        guard !threads.isEmpty else { return [:] }
+        sensedBatches(threads).values
+    }
+
+    /// A failed batch mustn't hide the other notices. Retry its threads
+    /// in order, off the queue that sensed(_:) takes for each read.
+    package func sensedForNotices(_ threads: [String]) -> [String: MailSensed] {
+        var result = sensedBatches(threads)
+        for thread in result.failed { result.values[thread] = sensed(thread) }
+        return result.values
+    }
+
+    private func sensedBatches(_ threads: [String]) -> (values: [String: MailSensed], failed: [String]) {
+        guard !threads.isEmpty else { return ([:], []) }
         return queue.sync {
+            guard let connection else { return ([:], threads) }
             var out: [String: MailSensed] = [:]
+            var failed: [String] = []
             for start in stride(from: 0, to: threads.count, by: 400) {
                 let chunk = Array(threads[start..<min(threads.count, start + 400)])
                 let marks = Array(repeating: "?", count: chunk.count).joined(separator: ",")
-                for row in query("SELECT thread, message, needs, gist, due, kind, by_model FROM sense WHERE thread IN (\(marks))", chunk) {
+                let sql = "SELECT thread, message, needs, gist, due, kind, by_model FROM sense WHERE thread IN (\(marks))"
+                let result = connection.queryWithCompletion(sql, chunk)
+                if !result.complete { failed.append(contentsOf: chunk) }
+                for row in result.rows {
                     guard let thread = row[0] as? String else { continue }
                     out[thread] = MailSensed(thread: thread, message: row[1] as? String ?? "", needs: (row[2] as? Int64 ?? 0) != 0,
                                              gist: row[3] as? String ?? "", due: (row[4] as? Double).map(Date.init(timeIntervalSince1970:)),
                                              kind: MailSensed.Kind(rawValue: row[5] as? String ?? "") ?? .other, byModel: (row[6] as? Int64 ?? 0) != 0)
                 }
             }
-            return out
+            return (out, failed)
         }
     }
 

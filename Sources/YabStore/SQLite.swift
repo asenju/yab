@@ -141,7 +141,13 @@ public final class SQLiteConnection: @unchecked Sendable {
 
     /// Every row a statement gives.
     public func query(_ sql: String, _ args: [Any] = []) -> [SQLiteRow] {
-        guard let statement = reused(sql, args) else { return [] }
+        queryWithCompletion(sql, args).rows
+    }
+
+    /// A statement can fail after returning some rows. Only SQLITE_DONE
+    /// means a missing row really was absent.
+    package func queryWithCompletion(_ sql: String, _ args: [Any] = []) -> (rows: [SQLiteRow], complete: Bool) {
+        guard let statement = reused(sql, args) else { return ([], false) }
         defer { done(statement) }
         let count = sqlite3_column_count(statement)
         let columns = SQLiteRow.Columns(statement, count: count)
@@ -150,14 +156,13 @@ public final class SQLiteConnection: @unchecked Sendable {
             let step = sqlite3_step(statement)
             guard step == SQLITE_ROW else {
                 if step != SQLITE_DONE { failed(sql) }
-                break
+                return (rows, step == SQLITE_DONE)
             }
             var values: [Any?] = []
             values.reserveCapacity(Int(count))
             for column in 0..<count { values.append(SQLiteConnection.value(statement, column)) }
             rows.append(SQLiteRow(values: values, columns: columns))
         }
-        return rows
     }
 
     /// A column of the current row as Swift has it: Int64, Double, String,

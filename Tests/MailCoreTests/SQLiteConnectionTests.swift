@@ -45,6 +45,23 @@ struct SQLiteConnectionTests {
         #expect(db.changes == 1)
     }
 
+    @Test func queryCompletionDistinguishesNoRowsFromAnInterruptedRead() throws {
+        let db = try #require(SQLiteConnection(path: nil))
+        let empty = db.queryWithCompletion("SELECT 1 WHERE 0")
+        #expect(empty.complete && empty.rows.isEmpty)
+        #expect(!db.queryWithCompletion("SELECT * FROM nowhere").complete)
+
+        // The first row arrives before abs overflows on the second.
+        let sql = "SELECT 1 UNION ALL SELECT abs(?)"
+        let partial = db.queryWithCompletion(sql, [Int64.min])
+        #expect(!partial.complete)
+        #expect(partial.rows.compactMap { $0.int64(0) } == [1])
+        #expect(db.query(sql, [Int64.min]).compactMap { $0.int64(0) } == [1])
+        let next = db.queryWithCompletion(sql, [-2])
+        #expect(next.complete)
+        #expect(next.rows.compactMap { $0.int64(0) } == [1, 2])
+    }
+
     @Test func keptStatementsHoldNoReadOpen() throws {
         let file = FileManager.default.temporaryDirectory.appendingPathComponent("sqlite-\(UUID().uuidString).sqlite")
         defer { for suffix in ["", "-wal", "-shm"] { try? FileManager.default.removeItem(atPath: file.path + suffix) } }

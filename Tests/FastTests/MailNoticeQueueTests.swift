@@ -180,4 +180,38 @@ struct MailNoticeQueueTests {
         #expect(store.off === store)
         #expect(notices(store) == expected)
     }
+
+    @Test func oneUnreadableClassificationLeavesTheOtherNoticesInOrder() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("mail-notice-error-" + UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = MailStore(file: folder.appendingPathComponent("mail.sqlite"))
+        seed(store)
+        // Reading the gist of "reply" overflows in SQLite, even on a second try.
+        let db = try #require(SQLiteConnection(path: store.file.path))
+        try #require(db.exec("""
+            ALTER TABLE sense RENAME TO saved_sense;
+            CREATE VIEW sense AS SELECT thread, message, needs,
+                CASE WHEN thread = 'reply' THEN abs(-9223372036854775808) ELSE gist END AS gist,
+                due, kind, by_model FROM saved_sense;
+            """))
+        let rows = MailCenter.noticed(in: store, account: Self.me.address, now: Self.now)
+        #expect(rows == expected.filter { $0.thread != "reply" })
+        try #require(db.exec("DROP VIEW sense; ALTER TABLE saved_sense RENAME TO sense"))
+        #expect(notices(store) == expected)
+    }
+
+    @Test func inboxNoticesComeFirstEvenWhenSentOverlaps() {
+        let store = MailStore(file: MailStore.memory)
+        seed(store)
+        // Newer than "waiting", but only in Sent, with no sense row.
+        let pat = MailPerson(name: "Pat", address: "pat@example.org")
+        store.put([MailMessage(id: "sent-out", thread: "sent", from: Self.me, to: [pat],
+                               date: Self.now.addingTimeInterval(-4 * 86_400), labels: ["SENT"])])
+
+        let rows = MailCenter.noticed(in: store, account: Self.me.address, now: Self.now)
+        #expect(rows.map(\.thread) == ["reply", "due", "waiting", "sent"])
+        #expect(rows.map(\.why) == [.waitingOnYou, .due, .noAnswer, .noAnswer])
+        #expect(rows.map(\.gist) == ["Asks for the files", "Review due soon", "Waiting for the files", ""])
+    }
 }
