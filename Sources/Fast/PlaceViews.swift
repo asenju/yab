@@ -575,7 +575,7 @@ struct PlacePreview: View {
         case .thread(let thread):
             ThreadPreviewHead(thread: thread, on: browser.prefs.diaryText)
         case .visit(let url, let title, let key, _, _):
-            VisitPicture(key: key, url: url, on: browser.prefs.diaryText)
+            if !item.externalVisit { VisitPicture(key: key, url: url, on: browser.prefs.diaryText) }
             HStack(spacing: 12) {
                 PlaceTileView(tile: item.tile, meter: browser.hoard.meter)
                     .scaleEffect(1.6)
@@ -997,7 +997,7 @@ struct PlacePreview: View {
             return out
         case .visit(let url, _, _, let at, let count):
             return [Fact("Address", url.absoluteString, copy: .text(url.absoluteString), link: true),
-                    Fact("Visited", PlacePreview.when(at)), Fact("Visits that day", "\(count)")]
+                    Fact("Visited", PlacePreview.when(at))] + (item.externalVisit ? [] : [Fact("Visits that day", "\(count)")])
         case .thread(let thread):
             return thread.did.map { Fact($0.time, $0.words) }
         }

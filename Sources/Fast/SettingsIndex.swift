@@ -315,6 +315,8 @@ struct SettingsItem: Identifiable, Hashable {
         // Chrome's Settings › Performance › Energy Saver (EnergySaver).
         SettingsItem(id: "energy-saver", page: .tabs, title: "Energy Saver",
                      words: "battery saver power saving low power mode energy battery life unplugged 20% frame rate fps smooth scrolling video performance chrome"),
+        SettingsItem(id: "tab-menu", page: .search, title: "Customize Tab Menu",
+                     words: "right click tab context menu show hide reorder actions shortcuts change icon emoji ask agent reading guide"),
         SettingsItem(id: "page-kept", page: .search, title: "On a Page",
                      words: "this page over a page field keep kept remove copy URL markdown link duplicate tab always actions float video translate reading mode mute actual size PDF fill sign tracking extensions buttons commands userscripts developer errors inspect element reload cache localhost developer mode hidden show add row priority order reorder"),
         SettingsItem(id: "field-fallbacks", page: .search, title: "While You Type",

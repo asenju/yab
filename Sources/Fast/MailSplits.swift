@@ -476,13 +476,15 @@ struct MailSplitSort: Sendable, Equatable {
     /// by who wrote in them (`people`), what they are (`kind`) and what the
     /// store answered.
     func place(_ facts: [MailSplit.Facts], me: String, answers: Answers, now: Date) -> Placed {
-        guard !rules.isEmpty, rules.contains(where: { !$0.empty }) else { return Placed() }
+        let active = rules.enumerated().filter { !$0.element.empty }
+        guard !active.isEmpty else { return Placed() }
         // Who the splits gather by sender, an address or a domain, to their
         // bits; and each thread's senders as a whole, once worked out, to
         // the bits they make (most of an inbox is a few senders' mail).
         var who: [Substring: UInt64] = [:]
         let mine = MailSplits.domain(of: me)
-        for (n, rule) in rules.enumerated() {
+        let guardedDomain = rules.contains(where: \.guarded) ? mine.map { "@" + $0 + "|" } : nil
+        for (n, rule) in active {
             let bit: UInt64 = 1 << UInt64(n)
             for value in rule.from { who[Substring(value), default: 0] |= bit }
             if rule.team, let mine { who[Substring(mine), default: 0] |= bit }
@@ -517,8 +519,8 @@ struct MailSplitSort: Sendable, Equatable {
             }
             var member: UInt64 = 0
             var home: Int?
-            let yours = fact.replied || fact.starred || mine.map { fact.people.contains("@" + $0 + "|") } == true
-            for (n, rule) in rules.enumerated() where !rule.empty {
+            let yours = fact.replied || fact.starred || guardedDomain.map { fact.people.contains($0) } == true
+            for (n, rule) in active {
                 let bit: UInt64 = 1 << UInt64(n)
                 if rule.guarded, yours { continue }
                 if rule.people, senders & bit == 0, recipients[n]?.contains(fact.id) != true { continue }

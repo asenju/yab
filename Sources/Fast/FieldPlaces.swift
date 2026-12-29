@@ -759,6 +759,26 @@ extension Browser {
 
     // MARK: rows of the field's own
 
+    /// On an empty ⌘T, follow the tab menu's order and visibility without
+    /// changing saved Favorites. A typed command is always independent.
+    private func newTabTools() -> [Suggestion] {
+        guard asked == .tab, !privateBrowsing, let tab = active, FieldUnder.shared.commands,
+              FieldSections.shared.isOn(.now) else { return [] }
+        let tools = pageTools(on: tab)
+        return TabMenuAction.shown.compactMap { action in
+            let command: Command
+            switch action {
+            case .ask: command = .askAgent
+            case .guide: command = readingGuide == nil ? .readingGuide : .closeReadingGuide
+            default: return nil
+            }
+            guard tools.contains(command) else { return nil }
+            var row = Suggestion(key: command.title, title: command.keys, url: nil, kind: .command(command))
+            row.pageHeading = FieldSection.now.title
+            return row
+        }
+    }
+
     /// Under the empty field: what can be done to the page ⌘L raised it
     /// over, or what was just copied, for ⌘T.
     func quietRows() -> [Suggestion] {
@@ -795,8 +815,14 @@ extension Browser {
                 let at = base.firstIndex { $0.kind == .page(FieldPageRows.Base.duplicate.rawValue) } ?? base.endIndex
                 base.insert(Suggestion(key: action.title, title: "Agent", url: nil, kind: .page("agent")), at: at)
             }
-            var rows = now + base
-            rows += pageRows(on: tab)
+            var actions = pageRows(on: tab)
+            if prefs.compactField {
+                // Keep the two tools inside the first five rows of the narrow card.
+                let tools = Set([FieldPageRows.Kind.askAgent.id, FieldPageRows.Kind.readingGuide.id])
+                now += actions.filter { tools.contains($0.pageRowID ?? "") }
+                actions.removeAll { tools.contains($0.pageRowID ?? "") }
+            }
+            let rows = now + base + actions
             // ⌘L is the address and the page. What can be done to text
             // selected on it is ⌘J's, never here.
             return rows
@@ -826,6 +852,7 @@ extension Browser {
                 row.handed = Hints.shared.handedWords(hint.id)
                 rows.append(row)
             }
+            rows += newTabTools()
             guard sections.isOn(.recent) else { return rows }
             var seen: [ObjectIdentifier: Set<URL>] = [:]
             let recent = tabs.filter { $0.id != activeID && !$0.isBlank && $0.address != nil && !$0.bench }
@@ -912,6 +939,7 @@ extension Browser {
         // share what is left of the eight, none past it, and with no
         // favorites nothing moves.
         let favored = off.contains(.favorites) ? [] : favoriteRows(now: now)
+        nowRows += newTabTools().filter { tool in !favored.contains { $0.kind == tool.kind } }
         let pages = favored.filter { $0.kind == .open || $0.kind == .visited }
         let kept = Set(pages.compactMap { $0.url.map(FieldFavorite.page) })
         // A download going or just done is the one place that says itself,
@@ -1059,6 +1087,9 @@ extension Browser {
     /// A row whose Return sets something going rather than opening it: a
     /// hint with nowhere to go, getting started's.
     func startsWork(_ offer: Suggestion) -> Bool {
+        // Empty ⌘T keeps Return on the usual destination until a tool is chosen.
+        if !offer.favorite, offer.kind == .command(.askAgent) || offer.kind == .command(.readingGuide)
+            || offer.kind == .command(.closeReadingGuide) { return true }
         guard case .hint(let id) = offer.kind else { return false }
         return Hints.shared.row(id)?.url == nil
     }

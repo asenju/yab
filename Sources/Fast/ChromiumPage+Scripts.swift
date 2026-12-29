@@ -47,6 +47,22 @@ final class ChromiumScripts {
         })();
         """
     }
+    /// The column uses a Chromium page for rendering, but it isn't a browser
+    /// tab. Only the panel Yab owns, in its own top-level extension document,
+    /// has no current tab. The same URL in a regular tab keeps the native API.
+    nonisolated static func panelScript(extensionID: String) -> PageScriptRegistration? {
+        guard ChromiumSidePanel.validExtensionID(extensionID) else { return nil }
+        return PageScriptRegistration(source: """
+        if (location.protocol !== 'chrome-extension:' || location.hostname !== '\(extensionID)' ||
+            globalThis.chrome?.runtime?.id !== location.hostname || !chrome.tabs?.getCurrent) return;
+        chrome.tabs.getCurrent = (callback) => {
+          if (callback === undefined) return Promise.resolve(undefined);
+          if (typeof callback !== 'function') throw new TypeError('Expected a callback');
+          queueMicrotask(() => callback(undefined));
+        };
+        """, world: .page, atEnd: false, mainOnly: true)
+    }
+
     private var installedYouTubePolicy: YouTubePolicy?
     private var addons = ChromiumAddons()
     /// Dark pages' ground for the renderer, and what each helper tab was
@@ -121,6 +137,11 @@ final class ChromiumScripts {
         var registrations = LinkGap.cut("scripts") ? [] : PageScripts.chromium(for: owner, plan, hiddenCSS: hidden)
         let addons = LinkGap.cut("scripts") ? ChromiumAddons() : ChromiumAddons(for: owner)
         registrations += addons.scripts
+        if owner.delegate is ChromiumSidePanel.Events,
+           let panel = ChromiumSidePanel.shared.panels.first(where: { $0.tab === owner }),
+           let script = Self.panelScript(extensionID: panel.extensionID) {
+            registrations.insert(script, at: 0)
+        }
         self.addons = addons
         let youtube = YouTubePolicy()
         // CDP registrations survive renderer-initiated navigation, including

@@ -76,12 +76,20 @@ final class Install: @unchecked Sendable {
     /// the internet, notarised: that is what lets the quarantine flag come
     /// off the copy without macOS asking a second time.
     static func validate(_ app: URL, notarised: Bool = false) throws {
-        guard Bundle(url: app)?.bundleIdentifier == bundleID else { throw Failure.invalidPayload }
+        try validate(app, expectedID: bundleID, notarised: notarised)
+    }
+
+    // A former ID is allowed only for an installed copy with a team to match.
+    // Read the plist again: Bundle can still describe an earlier copy at this URL.
+    private static func validate(_ app: URL, expectedID: String, notarised: Bool = false) throws {
+        guard expectedID == bundleID || team != nil,
+              expectedID.range(of: #"\A[A-Za-z0-9.-]+\z"#, options: .regularExpression) != nil,
+              identifier(at: app) == expectedID else { throw Failure.invalidPayload }
         var code: SecStaticCode?
         guard SecStaticCodeCreateWithPath(app as CFURL, [], &code) == errSecSuccess, let code else {
             throw Failure.invalidPayload
         }
-        var rule = "identifier \"\(bundleID)\""
+        var rule = "identifier \"\(expectedID)\""
         if let team {
             rule += " and anchor apple generic and certificate leaf[subject.OU] = \"\(team)\""
             if notarised { rule += " and notarized" }
@@ -96,19 +104,19 @@ final class Install: @unchecked Sendable {
         else { throw Failure.invalidPayload }
     }
 
-    /// A yab of before: a yab.app under a bundle id other than this one's,
-    /// signed by this launcher's own team, is the yab this one follows, and
-    /// is replaced like any older build rather than refused. Never an ad hoc
-    /// copy: with no team to match there is no telling it from anything
-    /// else of that name.
-    static func isFormer(_ app: URL) -> Bool {
-        guard let id = Bundle(url: app)?.bundleIdentifier, id != bundleID, let team else { return false }
-        var code: SecStaticCode?
-        guard SecStaticCodeCreateWithPath(app as CFURL, [], &code) == errSecSuccess, let code else { return false }
-        let rule = "identifier \"\(id)\" and anchor apple generic and certificate leaf[subject.OU] = \"\(team)\""
-        var requirement: SecRequirement?
-        guard SecRequirementCreateWithString(rule as CFString, [], &requirement) == errSecSuccess, let requirement else { return false }
-        return SecStaticCodeCheckValidity(code, SecCSFlags(rawValue: kSecCSStrictValidate), requirement) == errSecSuccess
+    private static func identifier(at app: URL) -> String? {
+        guard let info = NSDictionary(contentsOf: app.appendingPathComponent("Contents/Info.plist")),
+              let id = info["CFBundleIdentifier"] as? String else { return nil }
+        if id != bundleID {
+            // Task builds can be named Yab and signed by the release team.
+            guard id != "\(bundleID).dev", id != "\(bundleID).launcharrival.dev",
+                  id != "\(bundleID).installer",
+                  info["CFBundlePackageType"] as? String == "APPL",
+                  info["CFBundleExecutable"] as? String == "yab",
+                  (info["CFBundleName"] as? String)?.caseInsensitiveCompare("Yab") == .orderedSame
+            else { return nil }
+        }
+        return id
     }
 
     func run(source: URL, into folder: URL, progress: @escaping @Sendable (Double) -> Void) throws -> Outcome {
@@ -133,25 +141,26 @@ final class Install: @unchecked Sendable {
 
         let destination = folder.appendingPathComponent(Self.name, isDirectory: true)
         guard let incoming = Self.build(at: source) else { throw Failure.invalidPayload }
-        var replacing: (UInt64, UInt64)?
+        var replacing: (identity: (UInt64, UInt64), id: String)?
         if files.fileExists(atPath: destination.path) {
             guard (try? destination.resourceValues(forKeys: [.isSymbolicLinkKey]))?.isSymbolicLink != true
             else { throw Failure.occupied }
             // The yab of before, under its old name: older by definition,
             // whatever its build says, and replaced.
-            let former = Self.isFormer(destination)
-            guard former || (try? Self.validate(destination)) != nil,
+            let identity = try Self.identity(destination)
+            guard let id = Self.identifier(at: destination),
+                  (try? Self.validate(destination, expectedID: id)) != nil,
                   let present = Self.build(at: destination)
             else { throw Failure.occupied }
             // Opening an installer explicitly selects its build, including Stable
             // behind Nightly. Only the identical build is already installed.
-            if !former, present.compare(incoming, options: .numeric) == .orderedSame {
+            if id == Self.bundleID, present.compare(incoming, options: .numeric) == .orderedSame {
                 lock.lock(); defer { lock.unlock() }
                 if canceled { throw Failure.canceled }
                 committed = true
                 return .present(destination)
             }
-            replacing = try Self.identity(destination)
+            replacing = (identity, id)
         }
         guard files.isWritableFile(atPath: folder.path) else { throw Failure.notWritable }
 
@@ -174,7 +183,8 @@ final class Install: @unchecked Sendable {
         if canceled { throw Failure.canceled }
         if let replacing {
             // Still the bundle that was checked, and still yab.
-            guard try Self.identity(destination) == replacing, (try? Self.validate(destination)) != nil else {
+            guard try Self.identity(destination) == replacing.identity,
+                  (try? Self.validate(destination, expectedID: replacing.id)) != nil else {
                 throw Failure.occupied
             }
             // The old one goes into staging as the new one takes its place,

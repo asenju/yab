@@ -16,6 +16,8 @@ int main(int argc, char** argv) { @autoreleasepool {
   if (argc != 2) return 2;
   yc::Transport wire;
   if (!wire.Start(@(argv[1]))) return 3;
+  NSString* ready = [@(argv[1]) stringByAppendingString:@".ready"];
+  if (![NSFileManager.defaultManager createFileAtPath:ready contents:nil attributes:nil]) return 4;
   bool running = true;
   double pauseUntil = 0;
   int definitions = 0, installs = 0;

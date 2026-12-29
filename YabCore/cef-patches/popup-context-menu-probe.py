@@ -244,7 +244,6 @@ def main():
                 code = 1
     except Exception as error:
         report['error'] = repr(error) + ' ' + traceback.format_exc()[-1500:]
-        code = 2 if code == 2 else code
     finally:
         if peer:
             peer.close()

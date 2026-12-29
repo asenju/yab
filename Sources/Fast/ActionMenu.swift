@@ -115,7 +115,7 @@ final class ActionMenuList: ObservableObject {
 
     private let root: NSMenu
     private var contentWatch: AnyCancellable?
-    var placeholder: String { (root as? ActionMenuContent)?.menuPlaceholder ?? (compact ? "Search more actions\u{2026}" : "Search\u{2026}") }
+    var placeholder: String { (root as? ActionMenuContent)?.menuPlaceholder ?? (compact ? "Search all actions…" : "Search…") }
     let compact: Bool
     @Published private(set) var option = false
     @Published var searching = false
@@ -228,7 +228,13 @@ final class ActionMenuList: ObservableObject {
         let menu = root
         menu.update()
         if compact { _ = ActionMenu.prepare(menu) }
-        let ordinary = Self.lines(of: menu, mark: mark)
+        let source = Self.lines(of: menu, mark: mark)
+        // Option replaces actions in place. Only search expands a custom
+        // menu so a click still targets the row under the pointer.
+        let personal = compact && !nested && source.contains { $0.title == TabMenuAction.customize }
+        let ordinary = personal ? Self.personalized(source) {
+            Self.extras(menu).map { Self.lines(of: $0) } ?? []
+        } : source
         if query.trimmingCharacters(in: .whitespaces).isEmpty {
             lines = ordinary
             if compact, option, let extra = Self.extras(menu) {
@@ -238,13 +244,14 @@ final class ActionMenuList: ObservableObject {
                     if line.title == "Copy Link" { title = "Copy Markdown Link" }
                     else if line.title == "Close" { title = "Close and Keep" }
                     else { title = nil }
-                    guard let title, var alternate = alternatives.first(where: { $0.title == title }) else { return line }
+                    guard let title, !ordinary.contains(where: { $0.title == title }),
+                          var alternate = alternatives.first(where: { $0.title == title }) else { return line }
                     alternate = Line(id: line.id, title: alternate.title, image: alternate.image, keys: alternate.keys,
                                      enabled: alternate.enabled, checked: alternate.checked, menu: alternate.menu,
                                      index: alternate.index, submenu: alternate.submenu, from: nil, boundary: line.boundary)
                     return alternate
                 }
-                if let sleep = alternatives.first(where: { $0.title.contains(" to Sleep") }),
+                if !personal, let sleep = alternatives.first(where: { $0.title.contains(" to Sleep") }),
                    !lines.contains(where: { $0.title == sleep.title }) {
                     var line = sleep
                     line = Line(id: lines.count, title: line.title, image: line.image, keys: line.keys, enabled: line.enabled,
@@ -279,8 +286,12 @@ final class ActionMenuList: ObservableObject {
                 let parent = line.from == "Move to Folder" ? "Folder"
                     : line.from == "Move to Space" ? "Space" : line.from ?? ""
                 let identity = name + "\u{0}" + parent
-                guard (!compact || seen.insert(identity).inserted),
-                      let score = Self.score(line.name + (line.detail.map { " " + $0 } ?? ""), query) else { return nil }
+                guard !compact || seen.insert(identity).inserted else { return nil }
+                var terms = line.name + (line.detail.map { " " + $0 } ?? "")
+                if personal, line.from == nil, let action = TabMenuAction.matching(line.title) {
+                    terms += " " + action.keywords
+                }
+                guard let score = Self.score(terms, query) else { return nil }
                 var found = line
                 found.score = score - (line.from == nil ? 0 : 1)
                 return found
@@ -443,16 +454,23 @@ final class ActionMenuList: ObservableObject {
         guard !event.modifierFlags.intersection([.command, .control]).isEmpty else { return false }
         let readings = Hotkey.readings(event)
         guard !readings.isEmpty else { return false }
+        func matches(_ line: Line) -> Bool {
+            line.enabled && line.submenu == nil && line.item.flatMap(Self.hotkey(of:)).map(readings.contains) == true
+        }
         let at = active
         for list in at === self ? [self] : [at, self] {
-            guard let index = list.lines.firstIndex(where: { line in
-                line.enabled && line.submenu == nil
-                    && line.item.flatMap(Self.hotkey(of:)).map(readings.contains) == true
-            }) else { continue }
-            list.take(index)
-            return true
+            if let index = list.lines.firstIndex(where: matches) {
+                list.take(index)
+                return true
+            }
         }
-        return false
+        // Hiding a row does not reassign its keyboard shortcut to the
+        // foreground tab while a background tab's menu is open.
+        guard compact, !nested, query.isEmpty, lines.contains(where: { $0.title == TabMenuAction.customize }),
+              let hidden = Self.lines(of: root).first(where: matches) else { return false }
+        cancelPendingHover()
+        perform(hidden)
+        return true
     }
 
     /// The panel the keys go to: the deepest submenu that has them.
@@ -571,6 +589,10 @@ final class ActionMenuList: ObservableObject {
             open(at, keys: true)
             return
         }
+        perform(line)
+    }
+
+    private func perform(_ line: Line) {
         dispatch {
             close()
             // Closing may itself rebuild the menu; check after it returns.
@@ -868,6 +890,14 @@ enum ActionMenu {
     /// Room round the plates for their shadow, as DropPopup has.
     static let room = DropPopup.room
 
+    // Calculate from the original click each time. A wider or taller search
+    // can reach the screen edge and shrinking it should restore its position.
+    static func rootFrame(at pointer: NSPoint, falls: Bool, size: CGSize, screen: NSRect) -> NSRect {
+        let x = max(screen.minX + 8, min(pointer.x, screen.maxX - size.width - 8))
+        let y = max(screen.minY + 8, min(falls ? pointer.y - size.height : pointer.y, screen.maxY - size.height - 8))
+        return NSRect(origin: NSPoint(x: round(x), y: round(y)), size: size)
+    }
+
     static func show(_ menu: NSMenu, from view: NSView, with event: NSEvent) {
         guard let window = view.window else { return }
         show(menu, in: window, at: window.convertPoint(toScreen: event.locationInWindow))
@@ -885,12 +915,7 @@ enum ActionMenu {
         let tall = ActionMenuView.height(ActionMenuList(menu: menu, falls: true))
         let falls = up.map { !$0 } ?? (pointer.y - tall >= screen.minY + 8)
         let list = ActionMenuList(menu: menu, falls: falls)
-        let width = list.width
-        // Whole points: AppKit snaps the window, and a fractional plate would
-        // snap one way or the other as a submenu changes the window's height.
-        let x = round(min(max(pointer.x, screen.minX + 8), screen.maxX - width - 8))
-        let y = round(falls ? pointer.y - tall : min(pointer.y, screen.maxY - tall - 8))
-        let plate = NSRect(x: x, y: y, width: width, height: tall)
+        let plate = rootFrame(at: pointer, falls: falls, size: CGSize(width: list.width, height: tall), screen: screen)
 
         let panel = DropPanel(contentRect: plate.insetBy(dx: -room, dy: -room),
                               styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
@@ -943,13 +968,8 @@ enum ActionMenu {
         // pointer: from below as it falls, from above as it rises.
         list.changed = { [weak list] in
             guard let list, !plates.isEmpty else { return }
-            var frame = plates[0]
-            let height = ActionMenuView.height(list)
-            if list.falls { frame.origin.y = frame.maxY - height }
-            frame.size.height = height
-            frame.size.width = list.width
-            frame.origin.x = min(frame.origin.x, screen.maxX - list.width - 8)
-            plates[0] = frame
+            let size = CGSize(width: list.width, height: ActionMenuView.height(list))
+            plates[0] = rootFrame(at: pointer, falls: list.falls, size: size, screen: screen)
             relayout()
             focusDeepest()
         }

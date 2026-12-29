@@ -9978,7 +9978,7 @@ final class Bench {
 
     /// Once the page has stopped loading, or the time is up.
     func wait(for tab: Tab, until limit: Date, _ answer: @escaping ([String: Any]) -> Void) {
-        if !tab.loading, tab.address != nil, tab.failure == nil || true {
+        if !tab.loading, tab.address != nil {
             // A beat for the document's own scripts to settle.
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
                 guard let self else { return }

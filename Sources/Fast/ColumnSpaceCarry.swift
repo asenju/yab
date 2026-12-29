@@ -46,7 +46,10 @@ final class ColumnSpaceCarry {
         if let folder { tabs = browser.tabs(in: folder) }
         else if let tab = item.tab {
             if browser.isPicked(tab) { tabs = browser.tabs.filter { browser.isPicked($0) } }
-            else { tabs = [tab] + [browser.partner(of: tab)].compactMap { $0 } }
+            else if let partner = browser.partner(of: tab) { tabs = [tab, partner] }
+            else if SidebarTileDrag.onLine(start.x - SideBar.margin - item.indent) {
+                tabs = browser.sidebarDragGroup(for: tab)
+            } else { tabs = [tab] }
         } else { return nil }
         let y = item.isPin ? item.y : page.rowsTop + item.y
         gripY = start.y - y

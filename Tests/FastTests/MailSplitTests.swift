@@ -124,6 +124,19 @@ struct MailSplitTests {
 
     // MARK: - Needs you
 
+    @Test func emptySplitsKeepTheirPositionAndOnlyAdsProtectsTeamMail() {
+        let store = store()
+        let empty = split("empty", "")
+        let ads = split(MailSplits.ads, "from:acme.io from:fold.studio")
+        let team = split("team", "team:domain")
+        let result = placed(store, [empty, ads, team]).placed
+        #expect(result.member["anna"] == 2)
+        #expect(result.home["anna"] == 1)
+        #expect(result.member["team"] == 4)
+        #expect(result.home["team"] == 2)
+        #expect(placed(store, [empty, team]).placed.member["team"] == 2)
+    }
+
     @Test func aSplitTakesItsThreadsFromNeedsYou() {
         let store = store()
         let vip = split("vip", "from:anna@fold.studio")

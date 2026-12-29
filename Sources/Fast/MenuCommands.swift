@@ -28,6 +28,7 @@ enum MenuCommands {
         .newSpace, .switchSpace, .moveToSpace, .renameSpace, .deleteSpace,
         .moveToFolder, .moveOutOfFolder, .renameFolder, .newFolderInside, .ungroupFolder, .newLiveFolder,
         .pasteAndGo, .muteSite, .unmuteSite, .translatePage, .showOriginalPage, .fillForm,
+        .readingGuide, .closeReadingGuide, .askAgent, .customizeTabMenu, .tabActivity,
         .copyPageMarkdown, .savePageMarkdown, .captureFullPage, .keepPeek, .splitPeek,
         .tileTwoTabs, .tileThreeTabs, .tileFourTabs, .separateTiledTabs,
         .showChat, .hideChat, .takeOverAgent, .stopAgent, .muteCall, .unmuteCall, .joinMeeting,
@@ -82,6 +83,24 @@ enum MenuCommands {
         add(.sharePage, "Share Page…", ["share page", "share this page", "share link"],
             symbol: "square.and.arrow.up", key: .sharePage, opens: true,
             when: { $0.active?.address.map { Bookmark.keepable($0) } == true }) { _ = $0.sharePage() }
+        add(.customizeTabMenu, "Customize Tab Menu…", ["customize menu", "edit tab menu", "right click menu", "hide tab actions", "tab menu"],
+            symbol: "slider.horizontal.3", opens: true) { $0.openSettings(row: "tab-menu") }
+        add(.tabActivity, "Tab Activity…", ["tab activity", "cpu", "memory", "heavy tabs", "task manager",
+            "activity monitor", "ram", "tab memory", "cpu usage", "memory usage"],
+            symbol: "gauge.with.dots.needle.67percent", opens: true, when: { !$0.privateBrowsing }) { _ in
+                TabActivityWindow.shared.show()
+            }
+        add(.askAgent, "Ask Agent…", ["ai", "ask an agent", "ask about tab", "ask about this page", "ask ai", "ai chat", "chat with page"],
+            symbol: "sparkles", key: .agentAsk, opens: true,
+            when: { $0.fieldGuest == nil && $0.chatPage?.isBlank == false && AIUse.offers }) {
+                PageActionCommand(browser: $0).ask()
+            }
+        let guide = ["reading guide", "adaptive reading"]
+        add(.readingGuide, "Reading Guide", guide + ["ai", "highlight passages", "argument map", "highlight evidence", "evidence", "explain selection",
+            "skim article", "summarize article", "30 seconds", "90 seconds", "5 minutes", "ai reading"], symbol: "highlighter", opens: true,
+            when: { $0.readingGuide == nil && $0.canGuideReading }) { $0.toggleReadingGuide() }
+        add(.closeReadingGuide, "Close Reading Guide", guide, symbol: "highlighter",
+            when: { $0.readingGuide != nil }) { $0.closeReadingGuide() }
         add(.pasteAndGo, "Paste and Go", symbol: "yab.clipboard.right", key: .pasteAndGo) { $0.pasteAndGo() }
         add(.findNext, "Find Next", symbol: "arrow.down", key: .findNext,
             when: { $0.finding }) { $0.look(forward: true) }

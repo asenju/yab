@@ -19,10 +19,14 @@ final class TransportFake {
         process.arguments = [path]
         try process.run()
         for _ in 0..<500 {
-            if FileManager.default.fileExists(atPath: path) { return }
+            if Self.isReady(at: path) { return }
             usleep(10_000)
         }
         throw YabCoreError.timeout
+    }
+    static func isReady(at path: String) -> Bool {
+        // bind creates the socket before listen can accept a connection.
+        FileManager.default.fileExists(atPath: path + ".ready")
     }
     var alive: Bool { process.isRunning }
     deinit {

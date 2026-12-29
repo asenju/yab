@@ -307,25 +307,7 @@ struct PlateWords: UIViewRepresentable {
         ])
         return UIFontMetrics(forTextStyle: .callout).scaledFont(
             for: UIFont(descriptor: descriptor, size: pointSize),
-            compatibleWith: UITraitCollection(preferredContentSizeCategory: min(category(dynamicType), Metrics.Chrome.labelLargestText)))
-    }
-
-    private static func category(_ size: DynamicTypeSize) -> UIContentSizeCategory {
-        switch size {
-        case .xSmall: .extraSmall
-        case .small: .small
-        case .medium: .medium
-        case .large: .large
-        case .xLarge: .extraLarge
-        case .xxLarge: .extraExtraLarge
-        case .xxxLarge: .extraExtraExtraLarge
-        case .accessibility1: .accessibilityMedium
-        case .accessibility2: .accessibilityLarge
-        case .accessibility3: .accessibilityExtraLarge
-        case .accessibility4: .accessibilityExtraExtraLarge
-        case .accessibility5: .accessibilityExtraExtraExtraLarge
-        @unknown default: .large
-        }
+            compatibleWith: UITraitCollection(preferredContentSizeCategory: min(SettingsNativeType.category(dynamicType), Metrics.Chrome.labelLargestText)))
     }
 }
 

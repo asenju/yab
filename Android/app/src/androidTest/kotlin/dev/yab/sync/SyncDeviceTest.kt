@@ -13,6 +13,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.core.app.ActivityScenario
 import dev.yab.android.EngineTestActivity
 import androidx.test.platform.app.InstrumentationRegistry
+import dev.yab.browser.BrowserInstrumentedTest
 import dev.yab.browser.model.*
 import dev.yab.android.NowWidget
 import dev.yab.android.R
@@ -1192,16 +1193,7 @@ class SyncDeviceTest {
             override suspend fun load() = snapshot.copy(settings = snapshot.settings.copy(macTabs = true))
             override suspend fun save(snapshot: BrowserSnapshot) {}
         }
-        val engine = object : BrowserEngine {
-            override fun activate(tab: BrowserTab, profile: WebsiteProfile) {}
-            override fun navigate(tab: BrowserTab, url: String, profile: WebsiteProfile) {}
-            override fun goBack(tabId: String) {}
-            override fun goForward(tabId: String) {}
-            override fun reload(tabId: String) {}
-            override fun stop(tabId: String) {}
-            override fun close(tabId: String) {}
-            override suspend fun clearWebsiteData(profileIds: Set<String>) {}
-        }
+        val engine = BrowserInstrumentedTest.NoNetworkEngine()
         val browser = withContext(Dispatchers.Main.immediate) { BrowserController(repository, engine, scope) }
         val controller = withContext(Dispatchers.Main.immediate) { MacTodayController(browser, sync, scope) }
         try {

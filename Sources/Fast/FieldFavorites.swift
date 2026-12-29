@@ -105,7 +105,8 @@ extension Command {
                                               (.muteTab, .unmuteTab), (.muteSite, .unmuteSite),
                                               (.keepSiteAwake, .allowSiteSleep), (.keepTab, .releaseTab),
                                               (.fullScreen, .exitFullScreen), (.measurePage, .hideRulers), (.showChat, .hideChat),
-                                              (.customizationOn, .customizationOff), (.hideAIRows, .showAIRows)]
+                                              (.customizationOn, .customizationOff), (.hideAIRows, .showAIRows),
+                                              (.readingGuide, .closeReadingGuide)]
 
     /// What a favorite keeps it as: its pair's first half, or itself.
     var kept: Command {

@@ -60,8 +60,8 @@ extension Browser {
 
     /// The pins as the grid has them, a pinned pair one cell.
     var gridPins: [Tab] {
-        guard !pairs.isEmpty else { return tabs.filter { $0.pin != nil } }
-        return tabs.filter { $0.pin != nil && !pinTucked($0) }
+        guard !pairs.isEmpty else { return sidebarTabs.filter { $0.pin != nil } }
+        return sidebarTabs.filter { $0.pin != nil && !pinTucked($0) }
     }
 
     /// How many cells the grid has: the pins, a pinned pair one.

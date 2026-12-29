@@ -83,7 +83,10 @@ struct SteadyMenuTests {
         }
     }
 
-    @Test func anUnsplitTabsActualMenuKeepsItsExistingFirstAction() throws {
+    @Test func anUnsplitTabsOriginalLayoutKeepsItsExistingFirstAction() throws {
+        let saved = Store.settings.object(forKey: TabMenuAction.key)
+        defer { Store.settings.set(saved, forKey: TabMenuAction.key) }
+        TabMenuAction.shown = TabMenuAction.original
         try world { browser in
             let tab = Fast.Tab()
             browser.prepare(tab)

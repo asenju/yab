@@ -147,7 +147,10 @@ enum ChromiumExtensionPackages {
         let had = !text.hasPrefix(hookStart) ? "" : worker.module ? (try? String(contentsOf: side, encoding: .utf8)) ?? ""
             : String(text[..<(text.range(of: hookEnd)?.lowerBound ?? text.startIndex)])
         let arrival = broughtIn ?? had.contains(ChromiumArrivalHook.mark)
-        let source = ChromiumActionHook.source + (arrival ? ChromiumArrivalHook.source : "")
+        var source = ChromiumActionHook.source + (arrival ? ChromiumArrivalHook.source : "")
+        if (try? unpackedID(folder)) == ChromiumSimilarwebPopup.id {
+            source += "\n" + ChromiumSimilarwebPopup.source
+        }
         let next: String
         var changed = false
         if worker.module {
@@ -226,6 +229,51 @@ enum ChromiumActionHook {
     static let source = #"""
 (()=>{const g=globalThis,a=g.chrome&&chrome.action;if(!a||g.__yabActionWatch)return;const icons=new Map(),tell=t=>{try{__yabExtensionBridge(JSON.stringify({op:'action.changed',tabId:Number.isInteger(t)?t:null}))}catch(_){}};g.__yabActionWatch={icons,tell};for(const m of['setBadgeText','setBadgeBackgroundColor','setBadgeTextColor','setTitle','setPopup','enable','disable']){const o=a[m]?.bind(a);if(!o)continue;a[m]=(...x)=>{const d=x[0],t=typeof d==='number'?d:d?.tabId,r=o(...x);Promise.resolve(r).then(()=>tell(t),()=>tell(t));return r}}const largest=v=>{if(!v||typeof v!=='object'||'width'in v)return v;const k=Object.keys(v).sort((x,y)=>Number(y)-Number(x));return k.length?v[k[0]]:null};const encode=async b=>{const n=new Uint8Array(await b.arrayBuffer());if(n.length>150000)return null;let s='';for(let i=0;i<n.length;i+=0x8000)s+=String.fromCharCode(...n.subarray(i,i+0x8000));return'data:image/png;base64,'+btoa(s)};const png=async s=>{const w=s.width,h=s.height;if(!w||!h||w>256||h>256)return null;const c=new OffscreenCanvas(w,h),x=c.getContext('2d');if(s instanceof ImageData)x.putImageData(s,0,0);else if(s.data)x.putImageData(new ImageData(new Uint8ClampedArray(s.data),w,h),0,0);else x.drawImage(s,0,0);return encode(await c.convertToBlob({type:'image/png'}))};const capture=async d=>{const i=largest(d?.imageData);if(i)return png(i);const p=largest(d?.path);if(typeof p!=='string'||!p)return null;const r=await fetch(chrome.runtime.getURL(p.replace(/^\//,'')));const b=await r.blob();if(b.type==='image/png')return encode(b);return png(await createImageBitmap(b))};const setIcon=a.setIcon?.bind(a);if(setIcon)a.setIcon=(d,cb)=>{const r=setIcon(d,cb),k=Number.isInteger(d?.tabId)?d.tabId:-1;capture(d).then(u=>{if(u)icons.set(k,u);else icons.delete(k);tell(d?.tabId)},()=>{icons.delete(k);tell(d?.tabId)});return r}})();
 """#
+}
+
+/// Similarweb uses the same async listener for activation and updates. It
+/// computes a popup for that tab but sets it globally. Yab's hidden management
+/// pages also update, so the last such page disables clicks on every site.
+/// Keep the extension's own site checks. Scope its decision to the triggering
+/// tab, serializing only that shared listener through its asynchronous lookup.
+enum ChromiumSimilarwebPopup {
+    static let id = "hoklmmgfnpapgjgcpechhaamimifchmp"
+    static let source = #"""
+    (() => {
+      const {tabs, action} = chrome;
+      if (!tabs?.onActivated || !tabs.onUpdated || !action?.setPopup) return;
+      const popup = action.setPopup.bind(action);
+      let owner, pending = Promise.resolve();
+      action.setPopup = (details, ...rest) => {
+        if (owner !== undefined && details && details.tabId === undefined)
+          details = {...details, tabId: owner};
+        return popup(details, ...rest);
+      };
+      const listeners = new WeakMap();
+      for (const event of [tabs.onActivated, tabs.onUpdated]) {
+        const add = event.addListener.bind(event);
+        const remove = event.removeListener.bind(event);
+        const has = event.hasListener.bind(event);
+        event.addListener = (fn, ...rest) => {
+          if (event === tabs.onActivated && !listeners.has(fn)) {
+            listeners.set(fn, (...args) => {
+              const run = async () => {
+                const id = args[0]?.tabId ?? args[0];
+                owner = Number.isInteger(id) && id >= 0 ? id : undefined;
+                try { return await fn(...args); } finally { owner = undefined; }
+              };
+              const result = pending.then(run);
+              pending = result.catch(() => {});
+              return result;
+            });
+          }
+          return add(listeners.get(fn) ?? fn, ...rest);
+        };
+        event.removeListener = fn => remove(listeners.get(fn) ?? fn);
+        event.hasListener = fn => has(listeners.get(fn) ?? fn);
+      }
+    })();
+    """#
 }
 
 /// Chrome tells runtime.onInstalled "install" once, when an id first comes

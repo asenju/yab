@@ -257,6 +257,7 @@ struct SafeBrowsingTests {
                 try await Task.sleep(nanoseconds: 50_000_000)
             }
             try #require(requireNativeWebKitFixture(tab, "SafeBrowsingTests").url == here)
+            try #require(tab.title == "Where you were")
             let before = requireNativeWebKitFixture(tab, "SafeBrowsingTests").backForwardList.backList.count
 
             tab.go(to: blocked)
@@ -268,6 +269,7 @@ struct SafeBrowsingTests {
             tab.backFromFlagged()
             #expect(tab.flagged == nil)
             #expect(tab.address == here)
+            #expect(!tab.awaitingDocumentMetadata)
             #expect(tab.title == "Where you were")
             #expect(!tab.gone)
             #expect(browser.tabs.contains { $0 === tab })
@@ -275,6 +277,7 @@ struct SafeBrowsingTests {
             try await Task.sleep(nanoseconds: 300_000_000)
             #expect(requireNativeWebKitFixture(tab, "SafeBrowsingTests").url == here)
             #expect(requireNativeWebKitFixture(tab, "SafeBrowsingTests").backForwardList.backList.count == before)
+            #expect(tab.title == "Where you were")
         }
     }
 

@@ -3096,8 +3096,12 @@ struct TabMenu: View {
         }
         Divider()
         if AIUse.offers {
-            Button("Ask About Tab", mark: "sparkles") { browser.askInChat(about: tab) }
+            Button(Command.askAgent.title, mark: "sparkles") { browser.askInChat(about: tab) }
                 .shortcut(.agentAsk).disabled(tab.isBlank)
+        }
+        if browser.canGuideReading(on: tab) {
+            let guide: Command = browser.readingGuide?.tab === tab ? .closeReadingGuide : .readingGuide
+            Button(guide.title, mark: guide.symbol) { browser.toggleReadingGuide(on: tab) }
         }
         if browser.showingTiles && browser.isTiled(tab.id) {
             let command = Command.separateTiledTabs
@@ -3148,6 +3152,10 @@ struct TabMenu: View {
                 .shortcut(.closeAfter).disabled(browser.sideCloseTargets([tab], before: false).isEmpty)
         } else if tab.kept {
             Button(tab.nest == nil ? "Close and Don't Keep" : "Remove from Folder", mark: "trash") { browser.discard([tab], rekept: true) }
+        }
+        Divider()
+        Button(TabMenuAction.customize, mark: Command.customizeTabMenu.symbol) {
+            Command.customizeTabMenu.run(in: browser)
         }
     }
 
@@ -3467,6 +3475,9 @@ struct TabMenu: View {
         }
         .shortcut(.extensions)
         .disabled(tab.isBlank)
+        Button(Command.bookmarkPage.title, mark: Command.bookmarkPage.symbol) { browser.keep([tab]) }
+            .shortcut(.bookmark)
+            .disabled(tab.address.map { !Bookmark.keepable($0) } ?? true)
         Button("Copy URL", mark: "link") {
             browser.copyAddress(tab)
         }

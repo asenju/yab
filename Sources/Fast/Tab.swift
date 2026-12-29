@@ -2767,6 +2767,8 @@ final class Tab: ObservableObject, Identifiable, Relaying {
     /// page (the wallet's `frameAt`) before the list can hang from it.
     func frameCaret(_ body: [String: Any], in frame: PageFrame) {
         let document = body["document"] as? String
+        let field = body["field"] as? String
+        let retryPassword = body["retryPassword"] as? Bool == true
         guard let rect = body["rect"] as? [String: Double],
               let x = rect["x"], let y = rect["y"], let w = rect["w"], let h = rect["h"]
         else {
@@ -2796,7 +2798,7 @@ final class Tab: ObservableObject, Identifiable, Relaying {
         fieldEmail = Tab.asksEmail(body)
         fieldWebAuthn = body["webauthn"] as? Bool ?? false
         fieldWebAuthnForm = body["webauthnForm"] as? Bool ?? false
-        fieldIdentity = body["field"] as? String
+        fieldIdentity = field
         fieldAccount = (body["account"] as? String).flatMap { $0.isEmpty ? nil : $0 }
         let box = CGRect(x: x, y: y, width: w, height: h)
         let dark = body["dark"] as? Bool
@@ -2808,18 +2810,19 @@ final class Tab: ObservableObject, Identifiable, Relaying {
             MainActor.assumeIsolated {
                 // Still that box: the caret may have moved on meanwhile.
                 guard let self, self.fieldFrame?.token === frame.token, self.fieldDocument == document,
+                      self.fieldIdentity == field,
                       case .success(let value) = result, let at = value as? [String: Any],
                       let fx = at["x"] as? Double, let fy = at["y"] as? Double
                 else { return }
                 self.fieldDark = dark ?? at["dark"] as? Bool
-                self.fieldFocused(box.offsetBy(dx: fx, dy: fy))
+                self.fieldFocused(box.offsetBy(dx: fx, dy: fy), retryPassword: retryPassword)
             }
         }
     }
 
     /// From the page, in CSS pixels; passed on in points. Page zoom is the
     /// only scale between the two that matters here.
-    func fieldFocused(_ rect: CGRect?) {
+    func fieldFocused(_ rect: CGRect?, retryPassword: Bool = false) {
         guard let rect else {
             fieldSpot = nil
             onField?(self, nil)
@@ -2831,6 +2834,9 @@ final class Tab: ObservableObject, Identifiable, Relaying {
             width: rect.width * zoom, height: rect.height * zoom
         )
         fieldSpot = spot
+        if retryPassword, fieldSecret, fieldAutomatic, fieldEmpty {
+            automaticFills.retry(document: fieldDocument, field: fieldIdentity)
+        }
         onField?(self, spot)
     }
 
@@ -2990,26 +2996,30 @@ final class Tab: ObservableObject, Identifiable, Relaying {
     /// for Yab's own list, which listed that frame's site. Everyone else,
     /// an agent, a place, a manager, fills the page itself.
     func fill(user: String, password: String, agent: Bool = false, automatic: Bool = false, caret: Bool = false,
-              proven: Bool = false, pickedName: UUID? = nil, done: ((Filled) -> Void)? = nil) {
+              proven: Bool = false, pickedName: UUID? = nil, done completion: ((Filled) -> Void)? = nil) {
         let log = Logger(subsystem: "dev.serafim.fast", category: "Fill")
-        guard builtPage != nil else { log.notice("fill: no page"); done?(.gone); return }
         let frame = caret ? fieldFrame : nil
         let target = frame.flatMap { Tab.url(of: $0.origin) } ?? address
         let origin = Tab.origin(of: target)
         let document = automatic ? fieldDocument : nil
         let identity = automatic ? fieldIdentity : nil
-        if automatic, document == nil || identity == nil { log.notice("fill: no field"); done?(.gone); return }
+        let done: (Filled) -> Void = { [weak self] result in
+            if automatic { self?.automaticFills.finish(document: document, field: identity) }
+            completion?(result)
+        }
+        guard builtPage != nil else { log.notice("fill: no page"); done(.gone); return }
+        if automatic, document == nil || identity == nil { log.notice("fill: no field"); done(.gone); return }
         Vault.proveToFill(on: target?.host()?.lowercased() ?? "", agent: agent, already: proven) { [weak self] proven in
             // Closed or put to sleep while it was asked: nothing to fill,
             // and whoever waits (an agent's sign-in) hears so. An agent's
             // sign-in holds the tab while it waits, so `self` being there
             // doesn't mean the tab is still open, and the page filled is
             // only ever the one already built, never a new one made here.
-            guard let self, !self.gone, !self.asleep, let web = self.builtPage else { log.notice("fill: tab gone"); done?(.gone); return }
+            guard let self, !self.gone, !self.asleep, let web = self.builtPage else { log.notice("fill: tab gone"); done(.gone); return }
             switch proven {
             case .yes: break
-            case .no: log.notice("fill: refused"); done?(.refused); return
-            case .cannot: log.notice("fill: unasked"); done?(.unasked); return
+            case .no: log.notice("fill: refused"); done(.refused); return
+            case .cannot: log.notice("fill: unasked"); done(.unasked); return
             }
             // Only into the page it was asked for: the same scheme, host
             // and port, so never over http when asked on https.
@@ -3017,7 +3027,7 @@ final class Tab: ObservableObject, Identifiable, Relaying {
                   (frame == nil) == (self.fieldFrame == nil)
             else {
                 log.notice("fill: origin or frame moved")
-                done?(.gone)
+                done(.gone)
                 return
             }
             if automatic {
@@ -3025,14 +3035,14 @@ final class Tab: ObservableObject, Identifiable, Relaying {
                       !web.isHiddenOrHasHiddenAncestor, let window = web.window, window.isKeyWindow,
                       let responder = window.firstResponder as? NSView,
                       responder === web || responder.isDescendant(of: web)
-                else { log.notice("fill: automatic field moved"); done?(.gone); return }
+                else { log.notice("fill: automatic field moved"); done(.gone); return }
             }
             if let pickedName {
                 guard let data = try? JSONEncoder().encode([pickedName.uuidString, user]),
-                      let literal = String(data: data, encoding: .utf8) else { done?(.gone); return }
+                      let literal = String(data: data, encoding: .utf8) else { done(.gone); return }
                 web.runInYab("window.__yabForms?.fillPickedName(...\(literal))") { result in
                     log.notice("fill: picked name \(String(describing: result), privacy: .public)")
-                    done?((result as? Bool) == true ? .filled : .gone)
+                    done((result as? Bool) == true ? .filled : .gone)
                 }
                 return
             }
@@ -3040,13 +3050,13 @@ final class Tab: ObservableObject, Identifiable, Relaying {
             guard let frame = self.fieldFrame, caret else {
                 web.runInYab(script) { result in
                     log.notice("fill: page \(String(describing: result), privacy: .public) automatic \(automatic)")
-                    done?((result as? Bool) == true ? .filled : .gone)
+                    done((result as? Bool) == true ? .filled : .gone)
                 }
                 return
             }
             web.run(script, in: .yab, frame: frame) { result in
                 log.notice("fill: frame \(String(describing: try? result.get()), privacy: .public) automatic \(automatic)")
-                done?((try? result.get()) as? Bool == true ? .filled : .gone)
+                done((try? result.get()) as? Bool == true ? .filled : .gone)
             }
         }
     }
@@ -3783,9 +3793,11 @@ final class Tab: ObservableObject, Identifiable, Relaying {
     /// shown, which `go(to:)` had already moved on from. False when the
     /// tab shows no page at all.
     func settleOnShown() -> Bool {
-        guard let shown = builtPage?.url, shown.absoluteString != "about:blank" else { return false }
+        guard let page = builtPage, let shown = page.url, shown.absoluteString != "about:blank" else { return false }
         awaitingDocumentMetadata = false
         address = shown
+        // Starting the cancelled navigation cleared the title of the page still on screen.
+        engineTitle = page.title
         title = pageTitle
         adoptIcon()
         return true
@@ -4070,7 +4082,6 @@ final class Tab: ObservableObject, Identifiable, Relaying {
         }
         return ok == 0 ? info.ri_phys_footprint : 0
     }
-    private static let processSelector = NSSelectorFromString("_webProcessIdentifier")
 
     nonisolated private static func jpeg(_ image: CGImage) -> Data? {
         let data = NSMutableData()

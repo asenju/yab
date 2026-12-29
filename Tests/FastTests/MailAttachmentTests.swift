@@ -465,6 +465,21 @@ struct MailAttachmentTests {
         for suffix in ["", "-wal", "-shm"] { try? FileManager.default.removeItem(atPath: MailStore.file(for: account).path + suffix) }
     }
 
+    @Test func aCopiedAttachmentKeepsItsQuarantine() async throws {
+        let (store, gmail, _, files, root) = world([Self.deck])
+        try await MailSync(store: store, gmail: gmail).sync()
+        let deck = try #require(store.files(message: "a1")?.first)
+        let cached = try await files.file(deck, message: "a1")
+        let copy = root.appendingPathComponent("Copy.pdf")
+        let error = await MailFilePromise.write(deck, of: "a1", from: files, to: copy)
+        try #require(error == nil)
+
+        // The file attribute travels with the copy even without access to macOS quarantine history.
+        for url in [cached, copy] {
+            #expect(getxattr(url.path, "com.apple.quarantine", nil, 0, 0, XATTR_NOFOLLOW) > 0)
+        }
+    }
+
     @Test func aDragWritesTheFileWhereItLands() async throws {
         let (store, gmail, _, files, root) = world([Self.deck])
         try await MailSync(store: store, gmail: gmail).sync()

@@ -14,7 +14,7 @@ struct KeptPageMenuTests {
     }
 
     private func withBrowser(_ body: (Browser, (String) -> Fast.Tab) throws -> Void) rethrows {
-        let keys = ["mail", "search.suggest", FieldRequest.key, "field.compact", MenuCommands.key, "shortcuts"]
+        let keys = ["mail", "search.suggest", FieldRequest.key, "field.compact", MenuCommands.key, "shortcuts", TabMenuAction.key]
         let saved = keys.map { Store.settings.object(forKey: $0) }
         let commands = FieldUnder.shared.commands
         let foldersBrowser = Folders.shared.browser
@@ -27,6 +27,7 @@ struct KeptPageMenuTests {
             }
             Keymap.shared.adoptStored()
         }
+        TabMenuAction.shown = TabMenuAction.original
         Store.settings.set(false, forKey: "mail")
         Store.settings.set(false, forKey: "search.suggest")
         Store.settings.set(false, forKey: FieldRequest.key)

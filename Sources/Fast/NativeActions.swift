@@ -16,6 +16,7 @@ struct NativeSetting {
     /// Read only the registered persisted value, without constructing a new
     /// Preferences object (whose initializer also migrates unrelated settings).
     var saved: NativeValue? {
+        if id == "tab-menu" { return TabMenuAction.nativeValue }
         if id == "field-size" { return .string(FieldStyle.read(from: Store.settings).rawValue) }
         let keys = ["theme": "look", "sidebar": "sidebar", "tab-icons": "tabs.glyph", "density": Density.key, "address-bar": "addressbar",
                     "full-url": "addressbar.full-url", "peek-address": "peek.address", "bookmarks-bar": "bookmarks.bar", "window": "backdrop",
@@ -87,6 +88,8 @@ struct NativeSetting {
     /// Mail's and Sync's settings, the field's, the icon's and the
     /// snippets', each written the way its row in Settings writes it.
     static var kept: [Self] { [
+        stored("tab-menu", "Tab menu actions in order", TabMenuAction.schema,
+               read: { TabMenuAction.nativeValue }, write: { try TabMenuAction.write($0) }),
         flag("link-routes-manual", "Use manual rule priority", key: LinkRoutes.manualKey, default: false) { LinkRoutes.shared.manualPriority = $0 },
         flag("suggestions", "Suggestions under the field", key: "hints.noticing", default: true) { Hints.shared.suggesting = $0 },
         flag("site-search-space", "Space after a site's alias starts its search, as Tab does (Chrome's Space or Tab; off is Tab alone)",

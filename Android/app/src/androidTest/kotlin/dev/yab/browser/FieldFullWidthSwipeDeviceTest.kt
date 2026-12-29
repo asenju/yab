@@ -22,16 +22,7 @@ class FieldFullWidthSwipeDeviceTest {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
         val tab = BrowserTab("docs", "https://example.test/docs", "Document", createdAt = 1)
         val personal = BrowserSpace("personal", "Personal", tabs = listOf(tab), currentTabId = tab.id)
-        val engine = object : BrowserEngine {
-            override fun activate(tab: BrowserTab, profile: WebsiteProfile) {}
-            override fun navigate(tab: BrowserTab, url: String, profile: WebsiteProfile) {}
-            override fun goBack(tabId: String) {}
-            override fun goForward(tabId: String) {}
-            override fun reload(tabId: String) {}
-            override fun stop(tabId: String) {}
-            override fun close(tabId: String) {}
-            override suspend fun clearWebsiteData(profileIds: Set<String>) {}
-        }
+        val engine = BrowserInstrumentedTest.NoNetworkEngine()
         val browser = BrowserController(object : BrowserRepository {
             override suspend fun load() = BrowserSnapshot(
                 spaces = listOf(personal, BrowserSpace("work", "Work")), selectedSpaceId = personal.id,

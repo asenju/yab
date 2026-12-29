@@ -70,8 +70,7 @@ struct SleepHushTests {
         hush.pages.add(web)
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 640, height: 480), styleMask: .borderless, backing: .buffered, defer: false)
         window.contentView = web
-        window.orderFront(nil)
-        defer { window.orderOut(nil) }
+        defer { window.contentView = nil }
         // A silent WAV plays indefinitely, without network or audible output.
         web.loadHTMLString("""
         <audio id="audio" loop></audio><script>
@@ -81,16 +80,21 @@ struct SleepHushTests {
         v.setUint32(24,8000,true); v.setUint32(28,8000,true); v.setUint16(32,1,true); v.setUint16(34,8,true); v.setUint32(40,8000,true);
         data.fill(128,44); const player=document.getElementById('audio');
         player.src=URL.createObjectURL(new Blob([data],{type:'audio/wav'}));
-        player.play().catch(e=>window.playbackFailure=e.message);
         </script>
         """, baseURL: URL(string: "https://example.test/sleep"))
-        for _ in 0..<100 {
-            if await web.requestMediaPlaybackState() == .playing { break }
-            try await Task.sleep(for: .milliseconds(50))
+        let loaded = try await Loaded.until(10, every: .milliseconds(50)) {
+            guard !web.isLoading else { return false }
+            return try await web.evaluateJavaScript("document.getElementById('audio')?.readyState >= 2") as? Bool == true
         }
-        let before = await web.requestMediaPlaybackState()
-        let diagnostic = try? await web.evaluateJavaScript("JSON.stringify({failure:window.playbackFailure, ready:document.querySelector('audio')?.readyState, paused:document.querySelector('audio')?.paused})")
-        #expect(before == .playing, "Media fixture: \(String(describing: diagnostic))")
+        try #require(loaded, "The silent track must load")
+        // WebKit can report .playing even when it denied autoplay.
+        _ = try await web.evaluateJavaScript("player.play().catch(e => window.playbackFailure = e.message); true")
+        let playing = try await Loaded.until(10, every: .milliseconds(50)) {
+            guard await web.requestMediaPlaybackState() == .playing else { return false }
+            return try await web.evaluateJavaScript("!player.paused && player.currentTime > 0") as? Bool == true
+        }
+        let failure = try? await web.evaluateJavaScript("window.playbackFailure")
+        try #require(playing, "Playback never advanced: \(String(describing: failure))")
 
         center.post(name: NSWorkspace.willSleepNotification, object: nil)
         for _ in 0..<60 {

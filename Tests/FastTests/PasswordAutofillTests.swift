@@ -62,11 +62,27 @@ struct PasswordAutofillTests {
         #expect(!noDocument)
         #expect(!noField)
     }
+
+    @Test func aClickRetriesOnlyTheCompletedAttemptForThatPasswordBox() {
+        var attempts = PasswordAutofillAttempts()
+        func begin() -> Bool { attempts.begin(document: "page", field: "password") }
+        #expect(begin())
+        attempts.retry(document: "page", field: "password")
+        #expect(!begin())
+        attempts.finish(document: "page", field: "password")
+        attempts.retry(document: "other", field: "password")
+        attempts.retry(document: "page", field: "other")
+        #expect(!begin())
+        attempts.retry(document: "page", field: "password")
+        #expect(begin())
+        #expect(!begin())
+    }
 }
 
 extension PasswordAutofillTests {
     private final class Messages: NSObject, WKScriptMessageHandler {
         var focus: [String: Any]?
+        var retries = 0
         var submit: [String: Any]?
         var settled = 0
         var loads = 0
@@ -77,7 +93,9 @@ extension PasswordAutofillTests {
             case "load":
                 loads += 1
                 MainActor.assumeIsolated { loadFrame?(message.frameInfo) }
-            case "focus": focus = body
+            case "focus":
+                focus = body
+                if body["retryPassword"] as? Bool == true { retries += 1 }
             case "submit": submit = body
             case "settled": settled += 1
             default: break
@@ -156,6 +174,20 @@ extension PasswordAutofillTests {
         #expect(try await web.evaluateJavaScript("document.getElementById('pass').value") as? String == "päss ' \" ${unexecuted}")
         #expect(try await web.evaluateJavaScript("window.changed") as? Int == 1)
         #expect(try await web.evaluateJavaScript("window.sent") as? Int == 0)
+    }
+
+    @Test @MainActor func aScriptCannotRetryAPasswordOnlyForm() async throws {
+        let (web, messages) = try await Self.page("<form><input id='pass' name='password' type='password'></form>")
+        let focus = try await Self.focus("pass", in: web, messages: messages)
+        #expect(focus["automatic"] as? Bool == true)
+        _ = try await web.evaluateJavaScript("""
+            const p = document.getElementById('pass');
+            p.click();
+            p.dispatchEvent(new MouseEvent('click', {bubbles: true, button: 0, detail: 1}));
+            p.blur(); true
+            """)
+        _ = try await Self.focus("pass", in: web, messages: messages)
+        #expect(messages.retries == 0)
     }
 
     /// A canvas that can't give a pixel, as when the GPU process is busy or

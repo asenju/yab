@@ -385,7 +385,7 @@ private struct JoinSectionTitle: UIViewRepresentable {
     }
 
     func updateUIView(_ label: UILabel, context: Context) {
-        let traits = UITraitCollection(preferredContentSizeCategory: category(context.environment.dynamicTypeSize))
+        let traits = UITraitCollection(preferredContentSizeCategory: SettingsNativeType.category(context.environment.dynamicTypeSize))
         let base = UIFont.preferredFont(forTextStyle: .caption1, compatibleWith: traits)
         let descriptor = base.fontDescriptor.addingAttributes([
             .traits: [UIFontDescriptor.TraitKey.weight: UIFont.Weight.semibold.rawValue],
@@ -407,24 +407,6 @@ private struct JoinSectionTitle: UIViewRepresentable {
         let width = max(1, proposal.width ?? .greatestFiniteMagnitude)
         let size = uiView.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude))
         return CGSize(width: min(width, ceil(size.width)), height: ceil(max(size.height, uiView.font.lineHeight)))
-    }
-
-    private func category(_ size: DynamicTypeSize) -> UIContentSizeCategory {
-        switch size {
-        case .xSmall: .extraSmall
-        case .small: .small
-        case .medium: .medium
-        case .large: .large
-        case .xLarge: .extraLarge
-        case .xxLarge: .extraExtraLarge
-        case .xxxLarge: .extraExtraExtraLarge
-        case .accessibility1: .accessibilityMedium
-        case .accessibility2: .accessibilityLarge
-        case .accessibility3: .accessibilityExtraLarge
-        case .accessibility4: .accessibilityExtraExtraLarge
-        case .accessibility5: .accessibilityExtraExtraExtraLarge
-        @unknown default: .large
-        }
     }
 }
 

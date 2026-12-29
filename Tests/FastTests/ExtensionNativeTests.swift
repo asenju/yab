@@ -26,25 +26,52 @@ struct ExtensionNativeTests {
         #expect(pipe.stoppedByUs)
     }
 
+    @MainActor private func startOneShot(_ pipe: HostPipe, owner: ObjectIdentifier? = nil) async throws -> Task<Any?, Error> {
+        var finished = false
+        let call = Task { @MainActor in
+            defer { finished = true }
+            return try await ExtensionNative.send(["hello": true], using: pipe, owner: owner, timeout: .seconds(60))
+        }
+        do {
+            // A failed launch finishes the call without ever assigning a PID.
+            let deadline = ContinuousClock.now.advanced(by: .seconds(2))
+            while pipe.processIdentifier == 0 && !finished && ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(5))
+            }
+            if finished { _ = try await call.value }
+            try #require(pipe.processIdentifier > 0, "Native test host did not start")
+            return call
+        } catch {
+            call.cancel()
+            throw error
+        }
+    }
+
+    @MainActor @Test func aOneShotLaunchFailureReachesTheCaller() async {
+        let pipe = HostPipe(program: URL(fileURLWithPath: "/bin/sleep"), origin: "30",
+                            open: { throw POSIXError(.EMFILE) })
+        let refused = await #expect(throws: ExtensionNative.Refused.self) {
+            _ = try await startOneShot(pipe)
+        }
+        #expect(refused?.why.contains(POSIXError(.EMFILE).localizedDescription) == true)
+        #expect(pipe.processIdentifier == 0)
+    }
+
     @MainActor @Test func unloadingTheOwnerEndsItsPendingOneShots() async throws {
         let owner = NSObject()
         let pipe = HostPipe(program: URL(fileURLWithPath: "/bin/sleep"), origin: "30")
-        let call = Task { try await ExtensionNative.send(["hello": true], using: pipe,
-            owner: ObjectIdentifier(owner), timeout: .seconds(60)) }
-        // Let the main actor enter the request before unloading its owner.
-        while pipe.processIdentifier == 0 { await Task.yield() }
+        let call = try await startOneShot(pipe, owner: ObjectIdentifier(owner))
         ExtensionNative.stop(owner: ObjectIdentifier(owner))
-        await #expect(throws: ExtensionNative.Refused.self) { try await call.value }
         #expect(pipe.stoppedByUs)
+        await #expect(throws: ExtensionNative.Refused.self) { try await call.value }
     }
 
     @MainActor @Test func cancelledOneShotStopsItsHost() async throws {
         let pipe = HostPipe(program: URL(fileURLWithPath: "/bin/sleep"), origin: "30")
-        let call = Task { try await ExtensionNative.send(["hello": true], using: pipe, timeout: .seconds(60)) }
-        while pipe.processIdentifier == 0 { await Task.yield() }
+        let call = try await startOneShot(pipe)
         call.cancel()
-        do { _ = try await call.value; Issue.record("cancelled host answered") } catch {}
         #expect(pipe.stoppedByUs)
+        do { _ = try await call.value; Issue.record("cancelled host answered") } catch {}
     }
 
     private func ended(_ pipe: HostPipe) async {

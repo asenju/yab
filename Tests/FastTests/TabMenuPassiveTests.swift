@@ -161,6 +161,9 @@ struct TabMenuPassiveTests {
 
     @Test(arguments: ["Copy Link", "Rename…"], [false, true])
     func actionMenuSearchAndOptionKeepTheSleepingTargetPassive(action: String, option: Bool) throws {
+        let saved = Store.settings.object(forKey: TabMenuAction.key)
+        defer { Store.settings.set(saved, forKey: TabMenuAction.key) }
+        TabMenuAction.shown = TabMenuAction.original
         try withTabs { browser, target, current in
             let list = ActionMenuList(menu: NSHostingMenu(rootView: TabMenu(browser: browser, tab: target, close: {})), falls: true)
             if option { list.modifiers(.option) } else { list.query = action }

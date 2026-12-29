@@ -559,6 +559,7 @@ final class ColumnPages: NSView {
     private func laidKey(_ row: Parked, travelling: [Tab], space: Space) -> String {
         guard let browser else { return "" }
         var key = "\(space.id) \(space.name) \(space.icon) \(row.active?.uuidString ?? "-") \(row.pairs.count) \(browser.folderBook.version)"
+        for group in browser.tileGroups(row.tiles, in: space.id) { key += " tiles:\(group.ids)" }
         key += " \(browser.folderBook.open.count) \(browser.prefs.sideWidth) \(Density.current) \(browser.namesSpaces) \(browser.sidePlated)"
         key += " extensions:\(SidePlate.extensionPlate(in: browser, space: space.id, tab: (row.tabs + travelling).first { $0.id == row.active }, shown: browser.sidePlated(row)))"
         key += " \(String(describing: look(of: space).tone?.page))"

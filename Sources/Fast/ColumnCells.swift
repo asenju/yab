@@ -52,6 +52,7 @@ final class ColumnCell: NSHostingView<AnyView> {
         let editing: Bool
         let refusals: Int
         let joint: Joint?
+        let tile: SidebarTile?
         let staged: Bool
         let glyph: Glyph
         let lit: Bool
@@ -289,7 +290,7 @@ final class ColumnCell: NSHostingView<AnyView> {
             break
         }
         let look = Look(id: item.id, tab: tab, other: other, live: live, picked: picked, editing: editing, refusals: refusals, joint: joint,
-                        staged: staged, glyph: browser.prefs.glyph, lit: lit, size: size, count: count, open: open, over: over,
+                        tile: item.tile, staged: staged, glyph: browser.prefs.glyph, lit: lit, size: size, count: count, open: open, over: over,
                         folder: folder, space: space, pointed: context.pointedID == item.id, hold: hold, look: context.look)
         guard force || look != current else { return }
         SwitchMeter.note({
@@ -377,6 +378,7 @@ final class ColumnCell: NSHostingView<AnyView> {
             switch item.kind {
             case .tab(let tab):
                 SideRow(browser: browser, prefs: prefs, tab: tab, live: live, picked: picked, lifted: hold.lifted)
+                    .modifier(SidebarTileBand(tile: item.tile))
                     // Stayed over by a held row: it turns into the folder
                     // the two would make, drawn in its place.
                     .opacity(hold.turn == nil && !hold.compact ? 1 : 0)
@@ -427,6 +429,7 @@ final class ColumnCell: NSHostingView<AnyView> {
             case .pin(let tab):
                 PinSquare(browser: browser, prefs: prefs, tab: tab, live: live, width: size.width, height: size.height,
                           lifted: hold.lifted, pressed: hold.pressed)
+                    .modifier(SidebarTileBand(tile: item.tile, pin: true))
             case .pinGap:
                 ColumnGap(square: true)
             case .home(let tab):

@@ -123,6 +123,26 @@ export YAB_BUILD_LOCK
 # Hold the lock around the whole build and recheck power after queueing.
 if [ -z "${YAB_BUILD_LOCK_HELD:-}" ]; then
   mkdir -p build
+  # Only the checkout explicitly paired by scripts/runs/guard_dev.py shares
+  # OneYab's lock. Don't queue an overwrite for the next time the person quits.
+  with_app_lock() {
+    if [ ! -L build/.app.lock ]; then
+      exec lockf -k build/.app.lock "$@"
+    fi
+    if [ "$STEP" != app ]; then
+      exec lockf -k build/.release.lock "$@"
+    fi
+    if [ ! build/.app.lock -ef "$HOME/Library/Application Support/Yab Dev/yab.lock" ]; then
+      echo "Unexpected Yab Dev build lock. Check scripts/runs/guard_dev.py." >&2
+      exit 1
+    fi
+    local status=0
+    lockf -ks -t 0 build/.app.lock "$@" || status=$?
+    if [ "$status" = 75 ]; then
+      echo "Yab Dev is in use. Build in another checkout or quit before replacing it." >&2
+    fi
+    exit "$status"
+  }
   # yab Dev whose inputs were already built on this Mac (scripts/runs/
   # build_cache.py app-key: sources, resources, icons, skills, the Dock tile,
   # the package, this script, Xcode, the mode) is copied from the app cache:
@@ -132,14 +152,14 @@ if [ -z "${YAB_BUILD_LOCK_HELD:-}" ]; then
   if [ "$STEP" = "app" ] && [ "${YAB_APP_CACHE:-}" != 0 ] \
     && APP_HIT="$(python3 scripts/runs/build_cache.py app-key "$CONFIG" "$ARCH_KEY" 2>/dev/null)" \
     && python3 scripts/runs/build_cache.py app-valid "$APP_HIT"; then
-    exec lockf -k build/.app.lock env YAB_BUILD_LOCK_HELD=app-cache YAB_APP_HIT="$APP_HIT" bash "$0" "$@"
+    with_app_lock env YAB_BUILD_LOCK_HELD=app-cache YAB_APP_HIT="$APP_HIT" bash "$0" "$@"
   fi
   if [ -t 2 ] && ! lockf -k -s -t 0 "${YAB_BUILD_LOCK:-/tmp/yab-build.lock}" true 2>/dev/null; then
     echo "Waiting for another yab build on this Mac…" >&2
   fi
   # This checkout's lock first, then the Mac's: the order a cache hit that
   # falls back to compiling takes them too.
-  exec lockf -k build/.app.lock lockf -k -s "${YAB_BUILD_LOCK:-/tmp/yab-build.lock}" env YAB_BUILD_LOCK_HELD=1 bash "$0" "$@"
+  with_app_lock lockf -k -s "${YAB_BUILD_LOCK:-/tmp/yab-build.lock}" env YAB_BUILD_LOCK_HELD=1 bash "$0" "$@"
 fi
 export YAB_BUILD_ACTIVE=1
 

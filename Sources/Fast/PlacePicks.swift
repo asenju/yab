@@ -72,6 +72,7 @@ enum PlacePicks {
     /// kept, a card or an address, a bookmark or a folder. Downloads still
     /// coming, your own card and the rows that bring things in are not.
     static func takes(_ item: PlaceItem) -> Bool {
+        guard !item.externalVisit else { return false }
         switch item.what {
         case .visit, .login, .kept, .card, .address, .bookmark: return true
         default: return false

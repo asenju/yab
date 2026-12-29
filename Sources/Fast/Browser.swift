@@ -20,6 +20,7 @@ final class Browser: NSObject, ObservableObject, Relaying {
     /// willchange), many times over in every pass (feedback #120).
     nonisolated let objectWillChange = ObservableObjectPublisher()
     let pageTranslation = PageTranslation()
+    var readingGuide: ReadingGuide?
     @ObservationIgnored private var fieldNavigationInput: String?
     let selectionCommands = SelectionCommands()
     /// Nil for the original window, whose session files keep their old names.
@@ -184,6 +185,8 @@ final class Browser: NSObject, ObservableObject, Relaying {
         willSet { relay.send(\.activeID, newValue) }
         didSet {
             guard oldValue != activeID else { return }
+            closeReadingGuide()
+            if let activeID { showTileGroup(containing: activeID) }
             ChromiumTabGroups.shared.changed()
             tab(id: oldValue)?.built?.updateVideoOpening()
             if fieldPutAway { fieldPutAway = false }
@@ -346,8 +349,7 @@ final class Browser: NSObject, ObservableObject, Relaying {
     /// The side asked for last, set at once; `splitRoom` follows a frame on.
     @ObservationIgnored var splitRoomAsked: Side?
     @ObservationIgnored var splitRoomMoves = 0
-    /// One set of live tiles in this window. A different active tab hides
-    /// the arrangement until the user returns to a member of the group.
+    /// The current layout. Other groups stay in the sidebar until selected.
     var tiles: TabTiles? {
         willSet { relay.send(\.tiles, newValue) }
     }
@@ -3340,6 +3342,7 @@ final class Browser: NSObject, ObservableObject, Relaying {
             warmSpare()
             askNew()
         }
+        bringBackTiles(row.tiles)
         // Only the one you were looking at actually loads, and its other
         // half, if it had one. Hidden for agents, none yet (Headless.show).
         if Headless.hidden { tidy(atLaunch: true); return }
@@ -3352,7 +3355,8 @@ final class Browser: NSObject, ObservableObject, Relaying {
         if windowID == nil, Startup.flag("SPARE_SOON") {
             Startup.later("spare") { [weak self] in self?.keepSpare(in: 0.05) }
         }
-        if let active, let other = partner(of: active) { _ = other.wake() }
+        if let active, showingTiles { wakePartner(of: active) }
+        else if let active, let other = partner(of: active) { _ = other.wake() }
         tidy(atLaunch: true)
     }
 
@@ -3362,7 +3366,8 @@ final class Browser: NSObject, ObservableObject, Relaying {
     func loadRow(_ space: UUID) -> Parked {
         guard windowPurpose == .normal else { return Parked(tabs: [], active: nil) }
         let shared = space == Space.pinsID
-        var saved = Session.read(space: space, window: shared ? nil : windowID)
+        let stored = Session.readRow(space: space, window: shared ? nil : windowID)
+        var saved = stored.shape
         if shared { SharedPins.known = SharedPins.marks(saved.tabs, pairs: saved.pairs ?? []) }
         // In a window other than the first, the space's kept tabs and pins
         // are every window's: the list, then its own today's
@@ -3465,11 +3470,12 @@ final class Browser: NSObject, ObservableObject, Relaying {
         }
         // Below zero: left on one of the shared pins, found once they lead
         // the row (Browser.joinShared).
-        if let at = saved.front, at < 0 { return Parked(tabs: row, active: nil, pairs: pairs, sharedFront: -1 - at) }
+        let tiles = restoreGroups(stored.groups, in: space, entries: saved.tabs, made: made, pairs: pairs, primary: nil)
+        if let at = saved.front, at < 0 { return Parked(tabs: row, active: nil, pairs: pairs, tiles: tiles, sharedFront: -1 - at) }
         // Left with none in front, or on a tab gone since: none in front
         // again, as in Arc, never the first pin or folder tab instead.
         let here = saved.front.flatMap { made[$0] }
-        return Parked(tabs: row, active: fresh ? nil : here, pairs: pairs, fresh: fresh)
+        return Parked(tabs: row, active: fresh ? nil : here, pairs: pairs, tiles: tiles, fresh: fresh)
     }
 
     /// The blocker switched on or off for a site, from Settings or the
@@ -3759,10 +3765,14 @@ final class Browser: NSObject, ObservableObject, Relaying {
         // a blank one): none in front when it comes back, not its first pin
         // or folder tab woken for it.
         let front = activeID.flatMap { written[$0] } ?? (shared ? nil : sharedFront(activeID))
+        let groups = tileGroups(space == spaceID ? tiles : parked[space]?.tiles, in: space)
         Session.write(
             now: now,
             space: space,
             window: shared ? nil : windowID,
+            groups: shared ? [] : groups.compactMap { group in
+                group.mapped { id in written[id].flatMap { entries[$0].id.flatMap(UUID.init(uuidString:)) } }
+            },
             shared ? .init(tabs: entries, active: 0, pairs: kept.isEmpty ? nil : kept)
                 : .init(tabs: entries, front: front, pairs: kept.isEmpty ? nil : kept)
         )
@@ -4557,6 +4567,8 @@ final class Browser: NSObject, ObservableObject, Relaying {
         // looking at before. Only Unpin takes it out of the row. A kept tab
         // the same: its row stays above the line (Kept.swift).
         if tab.pin != nil || tab.kept {
+            // The row stays, so removing rows won't take this page out of its tile.
+            if tiles != nil { reconcileTiles(previous: tabs, closing: [tab.id]) }
             var leavesActive = activeID == tab.id
             // Put down, it goes back to where it was pinned or kept, as
             // Arc's pinned tabs and Favorites "always revert back to the
@@ -4909,10 +4921,11 @@ final class Browser: NSObject, ObservableObject, Relaying {
     func extend(to tab: Tab) {
         cancelTabEdit()
         let agents = Agents.shared
-        guard !agents.sealed(tab), let from = tabs.firstIndex(where: { $0.id == activeID }),
-              let to = tabs.firstIndex(where: { $0.id == tab.id })
+        let order = prefs.sidebar ? sidebarTabs : tabs
+        guard !agents.sealed(tab), let from = order.firstIndex(where: { $0.id == activeID }),
+              let to = order.firstIndex(where: { $0.id == tab.id })
         else { return }
-        gathered = Set(tabs[min(from, to)...max(from, to)].filter { !agents.sealed($0) }.map(\.id))
+        gathered = Set(order[min(from, to)...max(from, to)].filter { !agents.sealed($0) }.map(\.id))
     }
 
     /// ⇧⌘A: the whole row picked, for one command to act on all of it, but
@@ -4964,6 +4977,7 @@ final class Browser: NSObject, ObservableObject, Relaying {
         // The row, and the list of the closed, each written once: a write
         // per tab was a redraw of the whole window per tab.
         let batch = given ?? UUID()
+        if tiles != nil { reconcileTiles(previous: tabs, closing: going) }
         var row = tabs
         var gone: [Ghost] = []
         for index in row.indices.reversed() where going.contains(row[index].id) {
@@ -9476,6 +9490,7 @@ extension Browser {
     /// went on running out of sight, sound, timers and extensions' scripts.
     /// Reopened, the window comes back from its session file.
     func letGo() {
+        closeReadingGuide()
         fullscreenDeparture.stop()
         stopWatching()
         for tab in tabs + parkedTabs + outside { tab.close() }
@@ -10439,6 +10454,9 @@ extension Browser: PageEvents {
             tab.firstSite = Browser.site(host)
         }
         tab.httpNavigation.clearFallback()
+        if let guide = readingGuide, guide.tab === tab, !guide.acceptsInitialCommit(page.url) {
+            closeReadingGuide()
+        }
         if page.engine == .chromium {
             tab.applyRememberedZoom()
             // CEF has canceled the previous document's native callbacks,

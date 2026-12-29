@@ -185,7 +185,12 @@ final class ColumnHand: NSObject {
 
     // MARK: SideBar's drag state
 
-    private(set) var dragging: Tab.ID? { didSet { letGo(oldValue != nil) } }
+    private(set) var dragging: Tab.ID? {
+        didSet {
+            if dragging == nil { tileDrag = nil }
+            letGo(oldValue != nil)
+        }
+    }
     private var from = 0
     private var travel: CGFloat = 0
     private var target = 0
@@ -745,7 +750,7 @@ final class ColumnHand: NSObject {
 
     // MARK: - the lists
 
-    private var looseTabs: [Tab] { browser?.tabs.filter { $0.pin == nil } ?? [] }
+    private var looseTabs: [Tab] { browser?.sidebarTabs.filter { $0.pin == nil } ?? [] }
     /// The grid's cells: a pinned pair is one (PinPairs.swift).
     private var pinnedTabs: [Tab] { browser?.gridPins ?? [] }
     private var width: CGFloat { browser?.prefs.sideWidth ?? 240 }
@@ -801,6 +806,7 @@ final class ColumnHand: NSObject {
 
     private var shiftsKey: (aim: Folders.Landing, held: Tab.ID, count: Int, version: Int)?
     private var shiftsValue: Shifts?
+    private var tileDrag: SidebarTileDrag?
 
     /// How far each row and folder's row moves for the hand, in points:
     /// from where it is laid at rest to where it would be, the line
@@ -848,6 +854,9 @@ final class ColumnHand: NSObject {
         if dragging == tab.id { return sinking == tab.id ? travel : heldShift(tab) }
         if carrying != nil { return moving?.tabs[tab.id] ?? 0 }
         guard dragging != nil, carry == nil, herd == nil else { return 0 }
+        if let tileDrag, !tileDrag.detaching {
+            return tileDrag.destination(target - from) == tab.id ? CGFloat(from - target) * step : 0
+        }
         if let moving { return moving.tabs[tab.id] ?? 0 }
         return Self.shift(index(), from: from, to: target, rows: pairRows, step: step)
     }
@@ -917,6 +926,25 @@ final class ColumnHand: NSObject {
 
     // MARK: - a row in the hand (SideBar.reorder)
 
+    /// Use resting rows so a row making way does not move the target.
+    /// An existing group also accepts the gaps inside its blue line.
+    private func tileTarget(_ tab: Tab, at point: CGPoint) -> Tab? {
+        guard let browser,
+              point.x >= 0, point.x <= columnWidth,
+              let item = page.item(at: CGPoint(x: point.x + SideBar.margin, y: point.y)),
+              case .tab(let other) = item.kind, let middle = page.rowMiddle(item.id) else { return nil }
+        if let band = item.tile {
+            guard !band.last || point.y < middle + SideBar.row / 2 else { return nil }
+            if let tileDrag {
+                return tileDrag.ids.contains(other.id) ? nil : other
+            }
+        } else {
+            guard tileDrag == nil, SidebarTile.center(x: point.x - item.indent, width: columnWidth - item.indent,
+                                     dy: point.y - middle) else { return nil }
+        }
+        return browser.sidebarTileTarget(for: tab, over: other)
+    }
+
     private func rowChanged(_ tab: Tab, index: Int, at point: CGPoint) {
         guard let browser else { return }
         let step = ColumnLayout.step
@@ -941,10 +969,26 @@ final class ColumnHand: NSObject {
             browser.glance.drop()
             page.raise(tab.id.uuidString)
             heldLaid = page.laidTop(tab.id.uuidString)
-            let picked = browser.isPicked(tab) ? looseTabs.filter { browser.isPicked($0) }.map(\.id) : []
-            if picked.count > 1 {
+            let picked = browser.sidebarDragGroup(for: tab).map(\.id)
+            let indent = page.item(at: grip.start)?.indent ?? 0
+            if !browser.isPicked(tab), !SidebarTileDrag.onLine(startAt.x - indent),
+               let drag = SidebarTileDrag(picked, held: tab.id) {
+                tileDrag = drag
+                aim = nil
+            } else if picked.count > 1 {
                 gather(picked, held: tab, index: index, at: point)
             }
+        }
+        if var drag = tileDrag {
+            let middle = page.rowMiddle(tab.id.uuidString) ?? startAt.y
+            let goal = tileTarget(tab, at: point) == nil
+                ? drag.landing(at: point.y - middle, step: step, from: from, in: browser) : from
+            let changed = target != goal || tileDrag?.detaching != drag.detaching
+            tileDrag = drag
+            travel = scrolledTravel(translation.height)
+            if changed { tick(); target = goal }
+            page.redraw(changed ? ColumnMotion.settle : nil, held: dragging)
+            return
         }
         // Out past the window's edge: the tab is leaving the window.
         if herd == nil, TearOff.shared.track(tab, browser: browser, moved: translation, event: grip.event) {
@@ -1084,6 +1128,16 @@ final class ColumnHand: NSObject {
             landedFor = .min
             page.redraw(ColumnMotion.settle, held: dragging)
         }
+        if tileTarget(tab, at: point) != nil {
+            stopTimers()
+            if choice != nil { unfold() }
+            let changed = target != from || aim?.into != nil
+            target = from
+            if changed { aim = still(tab, at: from) }
+            landedFor = .min
+            page.redraw(changed ? ColumnMotion.settle : nil, held: dragging)
+            return
+        }
         let moved = Int((travel / step).rounded())
         if let current = aim {
             let want = slot(at: slotY(fromSlot) + travel)
@@ -1210,6 +1264,16 @@ final class ColumnHand: NSObject {
         sprung = nil
         bias = 0
         guard dragging == tab.id else { return }
+        if let member = tileTarget(tab, at: point) {
+            unfold()
+            put(tab, left: .zero) {
+                browser.addSidebarTile(tab, onto: member, drag: self.tileDrag)
+                self.dragging = nil
+                self.aim = nil
+                self.travel = 0
+            }
+            return
+        }
         if choice != nil, (point.x < 0 || point.x > columnWidth || choiceTarget(held: tab) != choice?.target) { unfold() }
         // Let go out over the pages with nothing there to take it: back.
         if point.x > width - SideBar.margin + 8 {
@@ -1266,7 +1330,15 @@ final class ColumnHand: NSObject {
                 tab.nest = guise.nest.flatMap { id in browser.nests.first { $0.id == id } }
             }
             let past = self.aim != nil && self.target > self.from && browser.partner(of: tab) != nil && browser.pair(of: tab.id)?.first == tab.id
-            if self.target != self.from { browser.move(tab, to: self.target + (past ? 1 : 0) + browser.pinnedCount) }
+            if var drag = self.tileDrag {
+                if page.bounds.contains(CGPoint(x: point.x + SideBar.margin, y: point.y)),
+                   let middle = page.rowMiddle(tab.id.uuidString) {
+                    let goal = drag.landing(at: point.y - middle, step: ColumnLayout.step, from: from, in: browser)
+                    drag.drop(tab, from: from, to: goal, in: browser)
+                }
+            } else if self.target != self.from {
+                browser.moveSidebarTab(tab, to: self.target + (past ? 1 : 0) + browser.pinnedCount)
+            }
             if changed {
                 self.folders.refresh()
                 browser.writeSession(now: true)

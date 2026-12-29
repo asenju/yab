@@ -1,7 +1,7 @@
 import Foundation
 import CoreGraphics
 
-enum TilePattern: String, CaseIterable, Equatable {
+enum TilePattern: String, CaseIterable, Equatable, Codable {
     case grid = "Grid"
     case left = "Main on Left"
     case right = "Main on Right"
@@ -30,7 +30,7 @@ enum TilePattern: String, CaseIterable, Equatable {
 
 /// The tab order is independent of the keyboard focus and the tab strip.
 /// Changing layout never takes a web view away from its stage.
-struct TabTiles: Equatable {
+struct TabTiles: Equatable, Codable {
     var ids: [UUID]
     var pattern: TilePattern
     var shares: [Int: CGFloat] = [:]
@@ -38,6 +38,30 @@ struct TabTiles: Equatable {
     init(ids: [UUID]) {
         self.ids = ids
         pattern = ids.count == 4 ? .grid : ids.count == 2 ? .columns : .left
+    }
+
+    /// Shared and kept tabs can have different identities after a relaunch.
+    /// A group is saved only if every member was written to this row.
+    func mapped(_ map: (UUID) -> UUID?) -> TabTiles? {
+        let members = ids.compactMap(map)
+        guard (2...4).contains(ids.count), Set(members).count == ids.count,
+              TilePattern.available(ids.count).contains(pattern) else { return nil }
+        var result = self
+        result.ids = members
+        return result
+    }
+
+    func adding(_ id: UUID) -> TabTiles {
+        resized(to: ids + [id])
+    }
+
+    /// An explicit sidebar change starts with fresh divider positions.
+    func resized(to members: [UUID]) -> TabTiles {
+        var group = TabTiles(ids: members)
+        if pattern != TabTiles(ids: ids).pattern, TilePattern.available(group.ids.count).contains(pattern) {
+            group.pattern = pattern
+        }
+        return group
     }
 
     struct Handle {

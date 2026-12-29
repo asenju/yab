@@ -9,6 +9,7 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import dev.yab.browser.BrowserInstrumentedTest
 import dev.yab.browser.model.BrowserAppearance
 import dev.yab.browser.model.*
 import dev.yab.browser.ui.BrowserScreen
@@ -219,16 +220,7 @@ class PhoneParityFixtureTest {
             currentTabId = tab.id, folders = listOf(BrowserFolder("onboarding", "Onboarding v3", open = false)))
         val snapshot = BrowserSnapshot(spaces = listOf(BrowserSpace("personal", "Personal"), work, BrowserSpace("lisbon", "Lisbon")), selectedSpaceId = work.id,
             settings = BrowserSettings(welcomed = true, appearance = BrowserAppearance.LIGHT))
-        val engine = object : BrowserEngine {
-            override fun activate(tab: BrowserTab, profile: WebsiteProfile) {}
-            override fun navigate(tab: BrowserTab, url: String, profile: WebsiteProfile) {}
-            override fun goBack(tabId: String) {}
-            override fun goForward(tabId: String) {}
-            override fun reload(tabId: String) {}
-            override fun stop(tabId: String) {}
-            override fun close(tabId: String) {}
-            override suspend fun clearWebsiteData(profileIds: Set<String>) {}
-        }
+        val engine = BrowserInstrumentedTest.NoNetworkEngine()
         val browser = BrowserController(object : BrowserRepository {
             override suspend fun load() = snapshot
             override suspend fun save(snapshot: BrowserSnapshot) {}

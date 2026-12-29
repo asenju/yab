@@ -54,15 +54,10 @@ struct ColumnItem {
     /// and how wide: rows take the column's width less their indent.
     var x: CGFloat? = nil
     var width: CGFloat? = nil
+    var tile: SidebarTile? = nil
 
     /// A pin, or the cell one takes.
     var isPin: Bool { kind.isPinCell }
-    private var unusedIsPin: Bool {
-        switch kind {
-        case .pin, .pinGap: return true
-        default: return false
-        }
-    }
 
     /// The tab the row is, or the first of a pair.
     var tab: Tab? {
@@ -83,7 +78,7 @@ struct ColumnItem {
 
     /// The same thing drawn the same way, its place aside.
     func same(_ other: ColumnItem) -> Bool {
-        guard id == other.id, indent == other.indent, height == other.height else { return false }
+        guard id == other.id, indent == other.indent, height == other.height, tile == other.tile else { return false }
         switch (kind, other.kind) {
         case (.tab(let a), .tab(let b)): return a === b
         case (.pair(let a, let b), .pair(let c, let d)): return a === c && b === d
@@ -176,7 +171,7 @@ enum ColumnLayout {
     /// kept, the line heading today's.
     static func cells(_ browser: Browser, folders given: Folders? = nil) -> [Cell] {
         let folders = given ?? browser.folderBook
-        let loose = browser.tabs.filter { $0.pin == nil }
+        let loose = browser.sidebarTabs.filter { $0.pin == nil }
         let joined = !browser.pairs.isEmpty
         var cells: [Cell] = loose.compactMap { tab in
             if joined, browser.pair(of: tab.id)?.second == tab.id { return nil }
@@ -339,6 +334,7 @@ enum ColumnLayout {
                 add("gap", .gap, indent: 0)
             }
         }
+        SidebarTile.mark(&items, groups: browser.sidebarGroups)
         return items
     }
 
@@ -424,6 +420,7 @@ enum ColumnLayout {
             items.append(ColumnItem(id: "name " + browser.spaceID.uuidString, kind: .name(browser.space), indent: 0, y: y,
                                     height: SideBar.row, x: 0, width: width - 2 * SideBar.margin))
         }
+        SidebarTile.mark(&items, groups: browser.sidebarGroups)
         return items
     }
 
@@ -434,7 +431,8 @@ enum ColumnLayout {
     /// the one on screen while the row of spaces slides.
     static func parked(_ browser: Browser, row: Parked, travelling: [Tab], space: Space) -> (items: [ColumnItem], head: [ColumnItem]) {
         let folders = browser.folderBook
-        let all = row.tabs + travelling
+        let groups = browser.tileGroups(row.tiles, in: space.id)
+        let all = groups.reduce(row.tabs + travelling) { $1.sidebarOrder($0) }
         // A pinned pair is one cell (PinPairs.swift).
         let tucked = Set(row.pairs.filter { pair in all.contains { $0.id == pair.first && $0.pin != nil } && all.contains { $0.id == pair.second && $0.pin != nil } }.map(\.second))
         let pins = all.filter { $0.pin != nil && !tucked.contains($0.id) }
@@ -487,6 +485,8 @@ enum ColumnLayout {
             head.append(ColumnItem(id: "name " + space.id.uuidString, kind: .name(space), indent: 0, y: top + pinBlock(count: pins.count, width: width),
                                    height: SideBar.row, x: 0, width: width - 2 * SideBar.margin))
         }
+        SidebarTile.mark(&items, groups: groups)
+        SidebarTile.mark(&head, groups: groups)
         return (items, head)
     }
 

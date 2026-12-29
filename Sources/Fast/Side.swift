@@ -105,6 +105,7 @@ struct SideBar: View {
     /// The agents' row over the foot and its gap (AgentRow), which the rows
     /// go on under as they do under the foot.
     @State private var agentRoom: CGFloat = 0
+    @State private var guideRoom: CGFloat = 0
     /// The player's island over the foot (BandRoom), which the rows go on
     /// under as they do under the foot.
     @State private var bandRoom: CGFloat = 0
@@ -466,6 +467,7 @@ struct SideBar: View {
                 // The note's room next to the foot's, the rows' scroll view
                 // reaching down through both to the foot's bottom.
                 Color.clear.frame(height: agentRoom)
+                Color.clear.frame(height: guideRoom)
                 UpdateRoom(calls: browser.calls)
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { noteRoom = $0 }
                 BandRoom(room: browser.player.room, visible: prefs.showsPlayer, edge: browser.bandEdge)
@@ -481,6 +483,11 @@ struct SideBar: View {
 
             VStack(spacing: 0) {
                 Spacer()
+                if !prefs.sideShut, !browser.inMail, let guide = browser.readingGuide {
+                    ReadingGuidePanel(guide: guide, close: browser.closeReadingGuide, limit: max(120, columnHeight * 0.60))
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { guideRoom = $0 }
+                        .onDisappear { guideRoom = 0 }
+                }
                 // Agents in One Row (experimental): what agents do out of
                 // the list, over the note and the foot.
                 if prefs.agentRow, !browser.inMail {
@@ -598,7 +605,7 @@ struct SideBar: View {
     // MARK: - the pinned squares
 
     private var pinnedTabs: [Tab] { browser.gridPins }
-    private var looseTabs: [Tab] { browser.tabs.filter { $0.pin == nil } }
+    private var looseTabs: [Tab] { browser.sidebarTabs.filter { $0.pin == nil } }
 
     /// At most this many across, however wide the column: Arc's Favorites
     /// keep four columns from a 240 pt sidebar to its 500 pt widest, the
@@ -695,6 +702,7 @@ struct SideBar: View {
                         lifted: held || resting == tab.id,
                         pressed: pressingPin == tab.id && !held
                     )
+                    .modifier(SidebarTileBand(tile: browser.tileGroup(of: tab.id) != nil ? .single : nil, pin: true))
                     .offset(pinShift(tab, index: cell.index))
                     .zIndex(held || resting == tab.id ? 1 : 0)
                     // Only the one in the hand casts a shadow. A clear shadow
@@ -856,7 +864,7 @@ struct SideBar: View {
                 let start = pinCenter(pinFrom, count: shownPins)
                 let end = pinCenter(pinGoal, count: shownPins)
                 put(tab, left: CGSize(width: start.x + pinTravel.width - end.x, height: start.y + pinTravel.height - end.y)) {
-                    if pinGoal != pinFrom { browser.move(tab, to: pinGoal) }
+                    if pinGoal != pinFrom { browser.moveSidebarTab(tab, to: pinGoal) }
                     pinDragging = nil
                     pinTravel = .zero
                 }
@@ -881,6 +889,8 @@ struct SideBar: View {
             let rows = source.live ? pairRows : nil
             let liveID = source.liveID
             let lineShown = source.lineShown
+            let tiles = source.live ? browser.tiles : browser.parked[source.space]?.tiles
+            let bands = SidebarTile.bands(source.slots.map(\.tab), groups: browser.tileGroups(tiles, in: source.space))
             ForEach(source.slots) { cell in
                 let step = SideBar.row + SideBar.gap
                 if let tab = cell.tab, rows != nil, let pair = browser.pair(of: tab.id), pair.second == tab.id {
@@ -953,7 +963,7 @@ struct SideBar: View {
                                     offset: CGSize(width: held ? (aim?.into != nil ? 16 : 32 * tuck) : 0,
                                                    height: rowShift(tab, index: index, step: step, moving: moving, rows: rows) + (held && aim?.into != nil ? 14 : 0)),
                                     scale: sinking == tab.id ? 0.6 : held ? (aim?.into != nil ? 0.88 : 1 - 0.12 * tuck) : 1, sinking: sinking == tab.id,
-                                    index: index),
+                                    index: index, tile: bands[tab.id]),
                                 browser: browser, prefs: prefs, tab: tab, other: other,
                                 gesture: reorder(tab: tab, index: index, step: step))
                                 .equatable()
@@ -1044,6 +1054,9 @@ struct SideBar: View {
         if resting == tab.id { return rest.height }
         if carrying != nil { return CGFloat(moving?.tabs[tab.id] ?? 0) * step }
         guard dragging != nil, carry == nil, herd == nil else { return 0 }
+        if let tileDrag = shifts.tileDrag, !tileDrag.detaching {
+            return tileDrag.destination(target - from) == tab.id ? CGFloat(from - target) * step : 0
+        }
         if let moving { return CGFloat(moving.tabs[tab.id] ?? 0) * step }
         // With pairs, by the rows as drawn, a pair's two sharing one.
         let (here, start, end) = rows.map { ($0[index], $0[from], $0[min(target, $0.count - 1)]) } ?? (index, from, target)
@@ -1098,6 +1111,7 @@ struct SideBar: View {
             let version: Int
         }
         var key: Key?
+        var tileDrag: SidebarTileDrag?
         var value: (tabs: [Tab.ID: Int], folders: [String: Int])?
         /// The line's slot as drawn now (`shiftsFor`).
         var lineNow: Int?
@@ -1274,6 +1288,30 @@ struct SideBar: View {
         }
     }
 
+    private func tileTarget(_ tab: Tab, at point: CGPoint, step: CGFloat) -> Tab? {
+        guard point.x >= 0, point.x <= columnWidth, point.y >= rowsLine else { return nil }
+        let loose = looseTabs
+        let slots = folders.slots(loose, joined: !browser.pairs.isEmpty).tabs
+        let y = point.y - rowsTop
+        let index = Int(floor(y / step))
+        guard let member = loose.first(where: {
+            slots[$0.id] == index && (folders.place(of: $0)?.shown ?? true)
+        }) else { return nil }
+        let local = y - CGFloat(index) * step
+        if let group = browser.tileGroup(of: member.id) {
+            guard local < SideBar.row || group.ids.contains(where: { slots[$0] == index + 1 }) else { return nil }
+            if let drag = shifts.tileDrag {
+                return drag.ids.contains(member.id) ? nil : member
+            }
+        } else {
+            guard shifts.tileDrag == nil else { return nil }
+            let indent = CGFloat(folders.place(of: member)?.depth ?? 0) * Folders.indent
+            guard SidebarTile.center(x: point.x - indent, width: columnWidth - indent,
+                                     dy: local - SideBar.row / 2) else { return nil }
+        }
+        return browser.sidebarTileTarget(for: tab, over: member)
+    }
+
     /// Pick a row up and the others make way as it passes them.
     private func reorder(tab: Tab, index: Int, step: CGFloat) -> some Gesture {
         DragGesture(minimumDistance: 5, coordinateSpace: .named("column"))
@@ -1294,11 +1332,28 @@ struct SideBar: View {
                     fold = 0
                     landedFor = 0
                     resting = nil
-                    // Picked with others: they all come.
-                    let picked = browser.isPicked(tab) ? looseTabs.filter { browser.isPicked($0) }.map(\.id) : []
-                    if picked.count > 1 {
+                    let picked = browser.sidebarDragGroup(for: tab).map(\.id)
+                    let indent = CGFloat(folders.place(of: tab)?.depth ?? 0) * Folders.indent
+                    let onLine = SidebarTileDrag.onLine(value.startLocation.x - indent)
+                    shifts.tileDrag = browser.isPicked(tab) || onLine ? nil : SidebarTileDrag(picked, held: tab.id)
+                    if shifts.tileDrag != nil {
+                        aim = nil
+                    } else if picked.count > 1 {
                         gather(picked, held: tab, index: index, step: step, at: value)
                     }
+                }
+                if var drag = shifts.tileDrag {
+                    let middle = rowsTop + CGFloat(fromSlot) * step + SideBar.row / 2
+                    let goal = tileTarget(tab, at: value.location, step: step) == nil
+                        ? drag.landing(at: value.location.y - middle, step: step, from: from, in: browser) : from
+                    let changed = target != goal || shifts.tileDrag?.detaching != drag.detaching
+                    shifts.tileDrag = drag
+                    travel = value.translation.height
+                    if changed {
+                        tick()
+                        withAnimation(Motion.settle) { target = goal }
+                    }
+                    return
                 }
                 // Out past the window's edge: the tab is leaving the window
                 // (TearOff), and the rows stay as they were. Back inside,
@@ -1426,6 +1481,18 @@ struct SideBar: View {
                     return
                 }
                 if carry != nil { drop() }
+                if tileTarget(tab, at: value.location, step: step) != nil {
+                    shifts.stop()
+                    unfold()
+                    if target != from || aim?.into != nil {
+                        withAnimation(Motion.settle) {
+                            target = from
+                            aim = still(tab, at: from)
+                        }
+                    }
+                    landedFor = .min
+                    return
+                }
                 let moved = Int((travel / step).rounded())
                 // By the rows as drawn: a folder's own row counts, and the
                 // line's, a tab tucked into one doesn't, your rows stay above
@@ -1548,6 +1615,16 @@ struct SideBar: View {
                 sprung = nil
                 bias = 0
                 guard dragging == tab.id else { return }
+                if let member = tileTarget(tab, at: value.location, step: step) {
+                    unfold()
+                    put(tab, left: .zero) {
+                        browser.addSidebarTile(tab, onto: member, drag: shifts.tileDrag)
+                        dragging = nil
+                        aim = nil
+                        travel = 0
+                    }
+                    return
+                }
                 // Let go out over the pages with nothing there to take it:
                 // back to its place, the rows it crossed on its way out left
                 // as they were. Kept, a row it passed over became a folder
@@ -1598,7 +1675,16 @@ struct SideBar: View {
                     // (see `alone`); taken down past where it was, the second
                     // it leaves behind is one more before it.
                     let past = aim != nil && target > from && browser.partner(of: tab) != nil && browser.pair(of: tab.id)?.first == tab.id
-                    if target != from { browser.move(tab, to: target + (past ? 1 : 0) + browser.pinnedCount) }
+                    if var drag = shifts.tileDrag {
+                        if (-SideBar.margin...columnWidth + SideBar.margin).contains(value.location.x),
+                           (0...columnHeight).contains(value.location.y) {
+                            let middle = rowsTop + CGFloat(fromSlot) * step + SideBar.row / 2
+                            let goal = drag.landing(at: value.location.y - middle, step: step, from: from, in: browser)
+                            drag.drop(tab, from: from, to: goal, in: browser)
+                        }
+                    } else if target != from {
+                        browser.moveSidebarTab(tab, to: target + (past ? 1 : 0) + browser.pinnedCount)
+                    }
                     if changed {
                         folders.refresh()
                         browser.writeSession(now: true)
@@ -2021,7 +2107,7 @@ struct SideBar: View {
     /// The foot's room at the scroll view's bottom, and the note's and the
     /// agents' row's over it, which the rows go on under. SwiftUI's rows
     /// stand over the player's room (BandRoom), so they end above it too.
-    private var footRoom: CGFloat { browser.inMail ? 0 : SideBar.footHeight + noteRoom + agentRoom }
+    private var footRoom: CGFloat { browser.inMail ? 0 : SideBar.footHeight + noteRoom + agentRoom + guideRoom }
     /// The AppKit pages are laid over the column's whole height, the
     /// player's island too: their bottom room is everything stacked at the
     /// column's bottom, so their rows end above the foot there as well (#335).
@@ -2457,7 +2543,8 @@ struct SideBar: View {
         if seeded > 0, !browser.inMail {
             for space in browser.spaces where kept.order.count < KeptRows.most && kept.frozen[space.id] == nil && space.id != now {
                 guard let row = browser.parked[space.id] else { continue }
-                let loose = row.tabs.filter { $0.pin == nil && !browser.travels($0) }
+                let groups = browser.tileGroups(row.tiles, in: space.id)
+                let loose = groups.reduce(row.tabs) { $1.sidebarOrder($0) }.filter { $0.pin == nil && !browser.travels($0) }
                 var slots = loose.enumerated().map { Slot(tab: $1, index: $0) }
                 slots.insert(Slot(tab: nil, index: Slot.line), at: slots.firstIndex { $0.tab?.kept == false } ?? slots.count)
                 kept.frozen[space.id] = RowsSource(space: space.id, live: false, slots: slots, places: [:], liveID: row.active,
@@ -2657,6 +2744,7 @@ fileprivate struct TabCell<Reorder: Gesture>: View, Equatable {
         let scale: CGFloat
         let sinking: Bool
         let index: Int
+        let tile: SidebarTile?
     }
 
     let look: Look
@@ -2675,6 +2763,7 @@ fileprivate struct TabCell<Reorder: Gesture>: View, Equatable {
                         shown: look.newTabLit ? false : nil)
             } else {
                 SideRow(browser: browser, prefs: prefs, tab: tab, live: look.live, picked: look.picked, lifted: look.lifted)
+                    .modifier(SidebarTileBand(tile: look.tile))
             }
         }
         .modifier(DrawnRow(key: DrawnRows.tab(tab.id), rows: browser.drawnRows))
@@ -2837,7 +2926,8 @@ struct PagedSpace: View, Equatable {
     /// sake, the window's color changing under it with the switch.
     static func == (a: PagedSpace, b: PagedSpace) -> Bool {
         a.browser === b.browser && a.mail == b.mail && a.space?.id == b.space?.id && a.rows == b.rows && a.plate == b.plate && a.scrollOffset == b.scrollOffset
-            && a.row?.active == b.row?.active && a.row?.tabs.map(\.id) == b.row?.tabs.map(\.id) && a.travelling.map(\.id) == b.travelling.map(\.id)
+            && a.row?.active == b.row?.active && a.row?.tiles?.ids == b.row?.tiles?.ids
+            && a.row?.tabs.map(\.id) == b.row?.tabs.map(\.id) && a.travelling.map(\.id) == b.travelling.map(\.id)
     }
 
     @MainActor static func savedOffset(in browser: Browser, space: UUID) -> CGFloat {
@@ -2863,7 +2953,8 @@ struct PagedSpace: View, Equatable {
             // you from space to space included (an agent's): left
             // out, they came in on the switch and pushed everything under
             // them down.
-            let all = row.tabs + travelling
+            let groups = browser.tileGroups(row.tiles, in: space?.id ?? browser.spaceID)
+            let all = groups.reduce(row.tabs + travelling) { $1.sidebarOrder($0) }
             // A pinned pair is one square (PinPairs.swift).
             let tucked = Set(row.pairs.filter { pair in all.contains { $0.id == pair.first && $0.pin != nil } && all.contains { $0.id == pair.second && $0.pin != nil } }.map(\.second))
             let pins = all.filter { $0.pin != nil && !tucked.contains($0.id) }
@@ -2901,6 +2992,10 @@ struct PagedSpace: View, Equatable {
                     let items = Coming.items(loose, active: row.active, open: folders.open, whole: folders.whole, empty: empty, shut: shut,
                                              partner: { id in row.pairs.first { $0.first == id }?.second ?? row.pairs.first { $0.second == id }?.first }).prefix(rows)
 
+                    let bands = SidebarTile.bands(items.map { item in
+                        if case .tab(let tab, _) = item { return tab }
+                        return nil
+                    }, groups: groups)
                     ForEach(items) { item in
                         switch item {
                         case .newTab:
@@ -2926,6 +3021,7 @@ struct PagedSpace: View, Equatable {
                                             shown: row.active == tab.id || row.active == other.id)
                                 } else if !row.pairs.contains(where: { $0.second == tab.id }) {
                                     SideRow(browser: browser, prefs: prefs, tab: tab, live: tab.id == row.active, closes: false)
+                                        .modifier(SidebarTileBand(tile: bands[tab.id]))
                                 }
                             }
                             .padding(.leading, CGFloat(depth) * Folders.indent)
@@ -3030,6 +3126,7 @@ struct PagedSpace: View, Equatable {
     }
 
     private func grid(_ pins: [Tab], active: Tab.ID?) -> some View {
+        let groups = browser.tileGroups(row?.tiles, in: space?.id ?? browser.spaceID)
         let cols = SideBar.pinColumns(pins.count, width: prefs.sideWidth)
         let available = prefs.sideWidth - 2 * SideBar.margin - CGFloat(cols - 1) * SideBar.pinGap
         let width = max(20, available / CGFloat(cols))
@@ -3043,6 +3140,7 @@ struct PagedSpace: View, Equatable {
                 HStack(spacing: SideBar.pinGap) {
                     ForEach(lines[line]) { tab in
                         PinSquare(browser: browser, prefs: prefs, tab: tab, live: tab.id == active, width: width, height: height)
+                            .modifier(SidebarTileBand(tile: groups.contains { $0.ids.contains(tab.id) } ? .single : nil, pin: true))
                             .frame(width: width)
                     }
                 }

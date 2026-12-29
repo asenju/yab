@@ -420,12 +420,19 @@ extension Browser {
     /// a hand's (`byHand`), memory running out's (`lastToGo`), a swollen or
     /// stuck page's (`chosen`).
     func sleep(_ tab: Tab, waiving: Set<String> = [], urgent: Bool = false, byHand: Bool = false, excluding group: Set<Tab.ID> = [], reason: FeedbackDiagnostics.SleepReason = .other, done: ((String) -> Void)? = nil) {
+        sleep(tab, waiving: waiving, urgent: urgent, byHand: byHand, excluding: group,
+              reason: reason, stillRequested: { true }, done: done)
+    }
+
+    /// A request from a snapshot must still refer to that same background
+    /// document when the form check, picture and native discard finish.
+    func sleep(_ tab: Tab, waiving: Set<String>, urgent: Bool = false, byHand: Bool, excluding group: Set<Tab.ID> = [], reason: FeedbackDiagnostics.SleepReason, stillRequested: @escaping () -> Bool, done: ((String) -> Void)?) {
         let page = tab.builtPage.flatMap { $0.engine == .chromium ? $0 : nil }
         let revision = tab.engineNavigationRevision
         let requestedVisit = byHand && activeID == tab.id ? tab.visits : nil
         let visitsAtRequest = tab.visits
         let keeps = { [weak self] (tab: Tab) -> String? in
-            guard let self else { return "page changed" }
+            guard let self, stillRequested() else { return "page changed" }
             if let owner = tab.delegate as? Browser, owner !== self { return "page changed" }
             if let page {
                 guard !tab.gone, tab.builtPage === page, tab.engineNavigationRevision == revision else { return "page changed" }

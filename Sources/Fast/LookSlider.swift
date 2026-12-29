@@ -77,7 +77,7 @@ enum Knock {
 
     /// Whether a knock now is a new one, counted as played if so.
     static func due(at now: CFTimeInterval = CACurrentMediaTime()) -> Bool {
-        guard now - last >= apart else { return false }
+        guard now >= last + apart else { return false }
         last = now
         played += 1
         return true

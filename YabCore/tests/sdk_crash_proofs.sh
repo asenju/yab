@@ -40,18 +40,64 @@ NEW="$(core "$PWD" new "$NEW_SDK")" || exit 1
 proofs=("$@")
 [[ ${#proofs[@]} -gt 0 ]] || proofs=(permission restore moved menu snapshot drive)
 results=()
-# side expected command...: runs the probe in its own $YAB_FARM_OUT; "crash"
-# wants it to fail (or to report the crash), "clean" to pass.
+# Each side needs fresh evidence. A setup error, timeout or disconnect alone
+# cannot prove that the old helper crashed.
 side() {
   local name="$1" want="$2"; shift 2
-  local out="$ROOT/$name"; mkdir -p "$out"
+  local out="$ROOT/$name"
+  mkdir "$out" || return 1
   echo "== $name (wants $want)"
   YAB_FARM_OUT="$out" "$@" > "$out/run.log" 2>&1
   local code=$?
   tail -15 "$out/run.log"
-  local got=clean; [ "$code" = 0 ] || got=crash
   results+=("$name: wanted $want, exit $code")
-  [ "$got" = "$want" ]
+  case "$name" in
+    permission-*|restore-*) [ "$code" = 0 ]; return ;;
+  esac
+  python3 - "$out" "$want" "$code" <<'PY'
+import json, signal, sys
+from pathlib import Path
+
+out, want, code = Path(sys.argv[1]), sys.argv[2], int(sys.argv[3])
+probe = out.name.split('-')[0]
+if probe == 'moved':
+    moved, aside = json.loads((out / 'moved-fixed.json').read_text())
+    # Only renderers started after moving the running app should fail.
+    ok = (moved['case'] == 'moved' and aside['case'] == 'aside' and aside['ok']
+          and 'error' not in moved and 'error' not in aside
+          and moved['firstLoads'] and moved['firstStillAnswers'] and moved['alive']
+          and len(moved['laterLoad']) == 3 and moved['ok'] == all(moved['laterLoad'])
+          and moved['ok'] == (want == 'clean') and code == int(not moved['ok']))
+else:
+    folder = {'menu': 'popup-context-menu', 'snapshot': 'snapshot-renderer-gone',
+              'drive': 'pdf-save-to-drive'}[probe]
+    result = json.loads((out / folder / 'result.json').read_text())
+    ok = result['exitCode'] == code and 'error' not in result
+    if want == 'crash':
+        signals = (signal.SIGABRT, signal.SIGBUS, signal.SIGFPE, signal.SIGILL, signal.SIGSEGV, signal.SIGTRAP)
+        ok = ok and code == 1 and (result['helperExit'] in {-s for s in signals} or bool(result['crashReports']))
+    else:
+        ok = (ok and code == 0 and result['helperExit'] is None and not result['crashReports']
+              and 'disconnect' not in result and result.get('survived', True) is True)
+        if probe == 'snapshot':
+            # The interrupted picture can be empty. At least one renderer must actually die.
+            first, rounds = result.get('firstPicture'), result.get('rounds')
+            ok = (ok and result.get('survived') is True and type(first) is int and first > 0
+                  and isinstance(rounds, list)
+                  and all(isinstance(row, dict) and 'disconnect' not in row for row in rounds)
+                  and any(row.get('kill') == 'ok' and type(row.get('renderer')) is int
+                          and row['renderer'] > 0 and 'picture' in row for row in rounds))
+        elif probe == 'drive':
+            # A canceled upload returns a message. Transport failures return an error object.
+            strings, callback, tab = result.get('strings'), result.get('saveToDrive'), result.get('after')
+            ok = (ok and isinstance(strings, dict) and 'error' not in strings
+                  and isinstance(strings.get('drive'), dict)
+                  and isinstance(callback, str) and callback.strip()
+                  and isinstance(tab, dict) and 'error' not in tab
+                  and isinstance(tab.get('url'), str) and tab['url'].strip())
+if not ok:
+    sys.exit(f'{out.name}: probe evidence does not show {want}')
+PY
 }
 status=0
 for proof in "${proofs[@]}"; do
@@ -72,7 +118,7 @@ for proof in "${proofs[@]}"; do
       # This tree's YabCore already starts children from yab.app.old ("aside"
       # passes); without 0106 the sandbox of a renderer started after the move
       # still reads the old path ("moved" fails).
-      side moved-before crash python3 -u YabCore/tests/bundle_moved.py "$OLD" || status=1
+      side moved-before failed-later-tabs python3 -u YabCore/tests/bundle_moved.py "$OLD" || status=1
       side moved-after clean python3 -u YabCore/tests/bundle_moved.py "$NEW" || status=1 ;;
     menu)
       lockf -k -s "${YAB_BUILD_LOCK:-/tmp/yab-build.lock}" clang++ -std=c++20 -fobjc-arc -framework Cocoa -framework QuartzCore \

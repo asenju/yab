@@ -3,6 +3,37 @@ import Foundation
 import WebKit
 import YabCoreClient
 
+/// All first visits share one WebKit scan. A late reply can inform future
+/// visits, but must never start copying storage under an already loading page.
+@MainActor
+final class WebKitStorageRecords {
+    private var started = false
+    private var result: Set<String>?
+    private var waiting: [CheckedContinuation<Set<String>?, Never>] = []
+
+    func read(timeout: TimeInterval, fetch: (@escaping @MainActor (Set<String>) -> Void) -> Void) async -> Set<String>? {
+        if started && waiting.isEmpty { return result }
+        return await withCheckedContinuation { done in
+            waiting.append(done)
+            guard !started else { return }
+            started = true
+            fetch { [weak self] names in self?.finish(names) }
+            Task { @MainActor [weak self] in
+                try? await Task.sleep(nanoseconds: UInt64(timeout * 1e9))
+                guard let self, !self.waiting.isEmpty else { return }
+                self.finish(nil)
+            }
+        }
+    }
+
+    private func finish(_ names: Set<String>?) {
+        result = names
+        let pending = waiting
+        waiting.removeAll()
+        for done in pending { done.resume(returning: names) }
+    }
+}
+
 /// A site's localStorage and IndexedDB live in one engine's files, so a sign-in
 /// kept there (Firebase, Supabase and the like) is gone when the site next opens
 /// on the other engine, by any road: the default changed, a rule, memory, an
@@ -39,7 +70,7 @@ final class EngineStorageCarry {
     private var last: [String: String]?
     private var salt = ""
     private static let live = NSHashTable<EngineStorageCarry>.weakObjects()
-    private var webKitRecords: Task<Set<String>, Never>?
+    private let webKitRecords = WebKitStorageRecords()
     private var moving: [String: Task<Bool, Never>] = [:]
     private var tail: Task<Void, Never>?
     /// Failed or out of time this run: every navigation of it would wait again.
@@ -149,7 +180,16 @@ final class EngineStorageCarry {
         }
         var holds = false
         if was == nil, engine == .chromium, let host = url.host?.lowercased() {
-            holds = Self.listed(host, in: await recordsOfWebKit())
+            OpenTrace.mark("chromium.storage.records.begin")
+            guard let records = await recordsOfWebKit(), !retired else {
+                // An unanswered scan is not evidence that WebKit has no data.
+                // Leave the ledger alone and skip this origin for this run.
+                OpenTrace.mark("chromium.storage.records.unavailable")
+                failed.insert(origin)
+                return
+            }
+            OpenTrace.mark("chromium.storage.records.end")
+            holds = Self.listed(host, in: records)
         }
         let source: PageEngineKind
         switch Self.step(last: was, opening: engine, webKitHasIt: holds, openThere: openPage(of: origin, in: engine)) {
@@ -267,18 +307,12 @@ final class EngineStorageCarry {
         }
     }
 
-    private func recordsOfWebKit() async -> Set<String> {
-        if let webKitRecords { return await webKitRecords.value }
-        let store = store
-        let task = Task<Set<String>, Never> { @MainActor in
-            await withCheckedContinuation { done in
-                store.fetchDataRecords(ofTypes: [WKWebsiteDataTypeLocalStorage, WKWebsiteDataTypeIndexedDBDatabases]) { records in
-                    done.resume(returning: Set(records.map { $0.displayName.lowercased() }))
-                }
+    private func recordsOfWebKit() async -> Set<String>? {
+        await webKitRecords.read(timeout: 1.5) { finish in
+            store.fetchDataRecords(ofTypes: [WKWebsiteDataTypeLocalStorage, WKWebsiteDataTypeIndexedDBDatabases]) { records in
+                finish(Set(records.map { $0.displayName.lowercased() }))
             }
         }
-        webKitRecords = task
-        return await task.value
     }
 
     private func read() -> [String: String] {

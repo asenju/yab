@@ -93,6 +93,61 @@ struct MenuCommandCatalogTests {
         }
     }
 
+    @Test func tabActivityLeadsHistoryAndSuggestionsInBothFields() {
+        withPage { browser, tab in
+            browser.prefs.menuCommands = false
+            let url = URL(string: "https://activity.example.test/")!
+            for editing in [false, true] {
+                browser.query.here = editing ? tab.address : nil
+                browser.editing = editing
+                for words in ["Tab Activity…", "cpu", "memory", "heavy tabs", "task manager"] {
+                    browser.history = History([Visit(url: url.absoluteString, key: Address.pretty(url),
+                        title: words, count: 200, last: Date(), typed: 100)])
+                    browser.replaceTyped(words)
+                    let merged = SearchSuggestions.merge([
+                        Suggestion(key: words + " web", title: "", url: nil, kind: .suggested)
+                    ], into: browser.offers, lead: browser.query.lead)
+                    #expect(browser.offers.first?.kind == .command(.tabActivity))
+                    #expect(merged.list.first?.kind == .command(.tabActivity))
+                }
+                browser.dismiss()
+            }
+        }
+    }
+
+    @Test func readingGuideLeadsHistoryAndSuggestionsInBothStates() throws {
+        try withPage { browser, tab in
+            let url = URL(string: "https://guide.example.test/")!
+            browser.history = History([Visit(url: url.absoluteString, key: Address.pretty(url),
+                title: "Reading Guide", count: 200, last: Date(), typed: 100)])
+            for open in [false, true] {
+                let command: Command = open ? .closeReadingGuide : .readingGuide
+                if open {
+                    for alias in ["argument map", "highlight evidence", "explain selection"] {
+                        #expect(!command.matchesExactly(alias, in: browser))
+                    }
+                }
+                #expect(command.available(in: browser))
+                #expect(!(open ? Command.readingGuide : .closeReadingGuide).available(in: browser))
+                for words in [command.title, "reading guide", "adaptive reading"] {
+                    browser.replaceTyped(words)
+                    #expect(browser.offers.first?.kind == .command(command))
+                    let merged = SearchSuggestions.merge([
+                        Suggestion(key: words + " chrome", title: "", url: nil, kind: .suggested)
+                    ], into: browser.offers, lead: browser.query.lead)
+                    #expect(merged.list.first?.kind == .command(command))
+                }
+                command.run(in: browser)
+                #expect((browser.readingGuide != nil) == !open)
+            }
+            browser.toggleReadingGuide()
+            browser.activeID = nil
+            #expect(browser.readingGuide == nil)
+            #expect(!Command.readingGuide.available(in: browser))
+            _ = tab
+        }
+    }
+
     @Test func sharePageLeadsHistoryAndSuggestionsAndAppearsInActions() throws {
         try withPage { browser, tab in
             let url = URL(string: "https://share.example.test/page")!

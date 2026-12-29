@@ -10,6 +10,8 @@ import Testing
 
 struct MailEventTests {
     static let calendar = Calendar.current
+    // The event window is relative to the day the message is read.
+    static let readingDay = day(2027, 6, 1)
 
     static func parts(_ date: Date) -> DateComponents {
         calendar.dateComponents([.year, .month, .day, .hour, .minute], from: date)
@@ -22,7 +24,7 @@ struct MailEventTests {
     // MARK: - which dates
 
     @Test func aRangeWithItsDay() {
-        let found = MailDates.find("Let\u{2019}s have CES and CSMs meet on June 17, 2027 from 3pm to 3:30pm to walk through FTUE.", sent: Date())
+        let found = MailDates.find("Let\u{2019}s have CES and CSMs meet on June 17, 2027 from 3pm to 3:30pm to walk through FTUE.", sent: Self.readingDay, now: Self.readingDay)
         #expect(found.count == 1)
         guard let date = found.first else { return }
         #expect(Self.parts(date.start) == DateComponents(year: 2027, month: 6, day: 17, hour: 15, minute: 0))
@@ -32,34 +34,41 @@ struct MailEventTests {
     }
 
     @Test func aTimeAloneIsNoDate() {
-        #expect(MailDates.find("Call me at 3pm, or at 4:30 if that\u{2019}s easier.", sent: Date()).isEmpty)
+        #expect(MailDates.find("Call me at 3pm, or at 4:30 if that\u{2019}s easier.", sent: Self.readingDay, now: Self.readingDay).isEmpty)
     }
 
     @Test func overIsLeftOut() {
-        #expect(MailDates.find("We met on March 3, 2025 at 10am.", sent: Self.day(2025, 3, 1)).isEmpty)
+        #expect(MailDates.find("We met on March 3, 2025 at 10am.", sent: Self.day(2025, 3, 1), now: Self.readingDay).isEmpty)
     }
 
     @Test func tooFarOffIsLeftOut() {
-        #expect(MailDates.find("The lease ends on June 1, 2040.", sent: Date()).isEmpty)
+        #expect(MailDates.find("The lease ends on June 1, 2040.", sent: Self.readingDay, now: Self.readingDay).isEmpty)
     }
 
     /// "Due by" a day is that day, marked from the day on.
     @Test func aDayThingsEndByIsThatDay() {
-        let found = MailDates.find("The deck is due by June 17, 2027.", sent: Date())
+        let found = MailDates.find("The deck is due by June 17, 2027.", sent: Self.readingDay, now: Self.readingDay)
         #expect(found.first?.start == Self.day(2027, 6, 17))
         #expect(found.first?.words == "June 17, 2027")
     }
 
     @Test func aDayAloneIsAllDay() {
-        let found = MailDates.find("The offsite is on June 17, 2027.", sent: Date())
+        let found = MailDates.find("The offsite is on June 17, 2027.", sent: Self.readingDay, now: Self.readingDay)
         #expect(found.count == 1)
         #expect(found.first?.allDay == true)
         #expect(found.first?.start == Self.day(2027, 6, 17))
     }
 
+    @Test func anAllDayDateExpiresAtTheNextMidnight() {
+        let text = "The offsite is on June 17, 2027."
+        let lastMinute = Self.day(2027, 6, 17, 23, 59)
+        #expect(MailDates.find(text, sent: Self.readingDay, now: lastMinute).count == 1)
+        #expect(MailDates.find(text, sent: Self.readingDay, now: Self.day(2027, 6, 18)).isEmpty)
+    }
+
     @Test func quotedLinesAreLeftOut() {
         let text = "Works for me.\n> On Monday Anna wrote:\n> See you on June 17, 2027 at 3pm\nAnd June 18, 2027 at 4pm too?"
-        let found = MailDates.find(text, sent: Date())
+        let found = MailDates.find(text, sent: Self.readingDay, now: Self.readingDay)
         #expect(found.count == 1)
         #expect(found.first.map { Self.parts($0.start).day } == 18)
     }
@@ -75,7 +84,7 @@ struct MailEventTests {
     }
 
     @Test func oldMailsTomorrowIsOver() {
-        #expect(MailDates.find("How about tomorrow at 2pm?", sent: Self.day(2026, 9, 1, 9)).isEmpty)
+        #expect(MailDates.find("How about tomorrow at 2pm?", sent: Self.day(2026, 9, 1, 9), now: Self.readingDay).isEmpty)
     }
 
     // MARK: - in HTML
@@ -87,7 +96,7 @@ struct MailEventTests {
         <div>Or <a href="https://example.com">June 19, 2027 at 1pm</a></div>\
         <div class="gmail_quote"><div>On Jun 1, 2027 at 9:00 AM Anna wrote:</div><div>see you June 18, 2027 at 4pm</div></div>
         """
-        let marked = MailDates.marked(html, sent: Date())
+        let marked = MailDates.marked(html, sent: Self.readingDay, now: Self.readingDay)
         #expect(marked.found.count == 1)
         #expect(marked.html.contains("<b><a href=\"yab-mail-date:0\""))
         #expect(marked.html.contains(">June 17, 2027 at 3pm</a></b>"))
@@ -100,7 +109,7 @@ struct MailEventTests {
     }
 
     @Test func entitiesAreReadAndKept() {
-        let marked = MailDates.marked("<p>Dinner on June&nbsp;17, 2027 at 7pm &amp; drinks</p>", sent: Date(), first: 2)
+        let marked = MailDates.marked("<p>Dinner on June&nbsp;17, 2027 at 7pm &amp; drinks</p>", sent: Self.readingDay, now: Self.readingDay, first: 2)
         #expect(marked.found.count == 1)
         #expect(marked.html.contains("<a href=\"yab-mail-date:2\""))
         #expect(marked.html.contains(">June&nbsp;17, 2027 at 7pm</a> &amp; drinks"))

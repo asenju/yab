@@ -89,6 +89,7 @@ def main():
             directory = Path(temporary)
             os.chmod(directory, 0o700)
             endpoint = directory / 'core.sock'
+            started = time.time()
             helper = subprocess.Popen([str(args.helper), f'--socket={endpoint}', f'--data-root={directory / "data"}',
                 '--no-sandbox', '--use-mock-keychain', '--no-default-browser-check'],
                 stdout=log, stderr=log, start_new_session=True)
@@ -177,9 +178,11 @@ def main():
         time.sleep(10)  # ReportCrash writes the .ips shortly after the exit.
         reports = []
         for path in (Path.home() / 'Library/Logs/DiagnosticReports').glob('YabCore*.ips'):
+            # PIDs can be reused. An earlier crash cannot establish this run's outcome.
+            if not helper or path.stat().st_mtime < started:
+                continue
             text = path.read_text(errors='replace')
-            # Only this run's helper: other jobs' YabCore copies crash on the same Mac.
-            if helper and json.loads(text[text.index('\n{') + 1:]).get('pid') == helper.pid:
+            if json.loads(text[text.index('\n{') + 1:]).get('pid') == helper.pid:
                 reports.append(path)
                 shutil.copy(path, out / path.name)
         report['crashReports'] = [str(p) for p in reports]

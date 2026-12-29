@@ -16,6 +16,8 @@ enum FieldPageRows {
         case actualSize = "page-action:actualSize"
         case fillSign = "page-action:fillSign"
         case tracking
+        case askAgent = "page-action:askAgent"
+        case readingGuide = "page-action:readingGuide"
         case extensionButtons = "extension-buttons"
         case extensionCommands = "extension-commands"
         case userscriptCommands = "userscript-commands"
@@ -96,6 +98,7 @@ enum FieldPageRows {
     nonisolated static func kind(_ id: String) -> Kind? {
         if let kind = Kind(rawValue: id) { return kind }
         if id == "page-action:unmuteTab" { return .muteTab }
+        if id == "page-action:closeReadingGuide" { return .readingGuide }
         if id.hasPrefix("us:") { return .userscriptCommands }
         if id.hasPrefix("ext:"), let command = id.split(separator: "\u{1F}").last {
             return ExtensionTip.pressCommands.contains(String(command)) ? .extensionButtons : .extensionCommands
@@ -245,8 +248,16 @@ enum FieldPageRows {
         let keptKinds = Set(entries.compactMap(\.kind))
         let available = live.filter { !keptKinds.contains($0.kind) }
         let developer = available.contains { $0.kind.developer }
-        let site = ordered(available, in: defaults).filter { !developer || $0.kind.developer }.prefix(3)
-        return (kept, Array(site))
+        // Keep both tools reachable even on pages with three contextual
+        // actions or a saved order from before these commands existed.
+        var remaining = 3
+        let site = ordered(available, in: defaults).filter { item in
+            if item.kind == .askAgent || item.kind == .readingGuide { return true }
+            guard remaining > 0, !developer || item.kind.developer else { return false }
+            remaining -= 1
+            return true
+        }
+        return (kept, site)
     }
 
     static func ordered(_ candidates: [Candidate], in defaults: UserDefaults = Store.settings) -> [Candidate] {
@@ -309,7 +320,7 @@ extension Browser {
     func pageRows(on tab: Tab) -> [Suggestion] {
         let choices = FieldPageRows.choose(pageCandidates(on: tab), in: pageRowSettings)
         let host = tab.address?.host().map { $0.hasPrefix("www.") ? String($0.dropFirst(4)) : $0 } ?? "this page"
-        let heading = choices.site.allSatisfy { $0.kind.developer } ? "Developer" : tab.paper.pdf ? "On this PDF" : "On " + host
+        let heading = tab.paper.pdf ? "On this PDF" : "On " + host
         return choices.kept.map { candidate in
             var row = candidate.row
             row.pageRowID = candidate.id
@@ -318,9 +329,20 @@ extension Browser {
         } + choices.site.map { candidate in
             var row = candidate.row
             row.pageRowID = candidate.id
-            row.pageHeading = heading
+            row.pageHeading = candidate.kind.developer ? "Developer" : heading
             return row
         }
+    }
+
+    func pageTools(on tab: Tab) -> [Command] {
+        guard fieldGuest == nil, tab === active, !tab.shy, !tab.isBlank, !inMail, peekFront.page == nil else { return [] }
+        var tools: [Command] = []
+        if AIUse.allows(.field, level: prefs.aiUse, rowsHidden: prefs.aiRowsHidden), Command.askAgent.available(in: self) {
+            tools.append(.askAgent)
+        }
+        let guide: Command = readingGuide == nil ? .readingGuide : .closeReadingGuide
+        if guide.available(in: self) { tools.append(guide) }
+        return tools
     }
 
     private func pageCandidates(on tab: Tab, addons: Bool = true) -> [FieldPageRows.Candidate] {
@@ -349,6 +371,9 @@ extension Browser {
             }
         }
         if tab.readable || tab.reader { add(.reader, title: tab.reader ? "Leave Reading Mode" : "Reading Mode") }
+        // Keep the typed result a command. It carries the full set of
+        // aliases and can be saved to Favorites independently of ⌘L.
+        if addons { for tool in pageTools(on: tab) { add(tool, tool.keys) } }
         if AudioWatch.canMute, tab.noisy, !tab.muted { add(.muteTab, "playing") }
         if tab.muted { add(.unmuteTab) }
         if abs(tab.zoom - 1) > 0.001 { add(.actualSize, "\(Int((tab.zoom * 100).rounded()))%") }
@@ -421,6 +446,7 @@ extension Browser {
 
     func takePageAction(_ command: Command, on tab: Tab?) {
         guard let tab else { return }
+        if [.askAgent, .readingGuide, .closeReadingGuide].contains(command), tab !== active { return }
         switch command {
         case .reader: toggleReader(tab)
         case .muteTab: tab.mute(true)

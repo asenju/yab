@@ -6,38 +6,41 @@ struct TileBar: View {
     @ObservedObject var browser: Browser
     @ObservedObject var tab: Tab
     let group: TabTiles
+    @State private var choosingLayout = false
 
     private var active: Bool { browser.activeID == tab.id }
 
     var body: some View {
         HStack(spacing: 2) {
-            Menu {
-                ForEach(TilePattern.available(group.ids.count), id: \.rawValue) { pattern in
-                    Button {
-                        browser.arrangeTiles(pattern)
-                    } label: {
-                        if group.pattern == pattern {
-                            Label(pattern.rawValue, systemImage: "checkmark")
-                        } else {
-                            Text(pattern.rawValue)
-                        }
-                    }
-                }
-                Divider()
-                if group.ids.first != tab.id {
-                    Button("Make This the First Tab") { browser.moveTileToFront(tab.id) }
-                }
-                Button("Separate Tiled Tabs") { browser.endTiles() }
+            Button {
+                choosingLayout.toggle()
             } label: {
                 Image(systemName: "rectangle.split.2x2")
                     .frame(width: 24, height: 24)
                     .contentShape(Rectangle())
             }
-            .menuIndicator(.hidden)
-            .menuStyle(.borderlessButton)
+            .buttonStyle(.plain)
             .fixedSize()
             .accessibilityLabel("Tile layout")
+            .accessibilityValue(group.pattern.rawValue)
             .keyTip("Tile Layout")
+            .popover(isPresented: $choosingLayout, arrowEdge: .bottom) {
+                VStack(spacing: 0) {
+                    TileLayoutPicker(group: group) { pattern in
+                        choosingLayout = false
+                        browser.arrangeTiles(pattern)
+                    }
+                    Divider().padding(.vertical, 6).padding(.horizontal, 4)
+                    if group.ids.first != tab.id {
+                        action("Make This the First Tab") { browser.moveTileToFront(tab.id) }
+                    }
+                    action("Separate Tiled Tabs") { browser.endTiles() }
+                }
+                .buttonStyle(ChatMenuRow())
+                .padding(10)
+                .frame(width: 252)
+                .onExitCommand { choosingLayout = false }
+            }
 
             Button(action: select) {
                 Text(tab.label)
@@ -78,6 +81,20 @@ struct TileBar: View {
         .clipped()
     }
 
+    private func action(_ title: String, perform: @escaping () -> Void) -> some View {
+        Button {
+            choosingLayout = false
+            perform()
+        } label: {
+            Text(title)
+                .font(.system(size: 13))
+                .foregroundStyle(Palette.ink)
+                .padding(.horizontal, 10)
+                .frame(maxWidth: .infinity, minHeight: 26, alignment: .leading)
+                .contentShape(Rectangle())
+        }
+    }
+
     private func select() {
         browser.focus(tab)
         if let page = tab.builtPage {
@@ -94,6 +111,70 @@ struct TileBar: View {
         }
         .accessibilityLabel(title)
         .keyTip(title)
+    }
+}
+
+struct TileLayoutPicker: View {
+    let group: TabTiles
+    let choose: (TilePattern) -> Void
+    private static let equal: [TilePattern] = [.grid, .columns, .rows]
+    private let size = CGSize(width: 40, height: 26)
+
+    var rows: [[TilePattern]] {
+        let patterns = TilePattern.available(group.ids.count)
+        return [Self.equal.filter(patterns.contains), patterns.filter { !Self.equal.contains($0) }]
+            .filter { !$0.isEmpty }
+    }
+
+    // A fresh arrangement resets the dividers. Draw the same plan at quarter
+    // scale so its eight-point gutters leave two points between the panes.
+    func frames(for pattern: TilePattern) -> [CGRect] {
+        var preview = TabTiles(ids: group.ids)
+        preview.pattern = pattern
+        let scale = CGAffineTransform(scaleX: 4, y: 4)
+        let bounds = CGRect(origin: .zero, size: size).applying(scale)
+        return preview.plan(in: bounds).frames.map { $0.applying(scale.inverted()) }
+    }
+
+    var body: some View {
+        VStack(spacing: 4) {
+            ForEach(rows, id: \.self) { row in
+                HStack(spacing: 4) {
+                    ForEach(row, id: \.self) { pattern in
+                        choice(pattern)
+                    }
+                }
+            }
+        }
+    }
+
+    private func choice(_ pattern: TilePattern) -> some View {
+        let selected = group.pattern == pattern
+        let equal = Self.equal.contains(pattern)
+        let panes = frames(for: pattern)
+        let shape = RoundedRectangle(cornerRadius: Radius.control, style: .continuous)
+        return Button {
+            choose(pattern)
+        } label: {
+            Canvas { context, _ in
+                for (index, pane) in panes.enumerated() {
+                    let prominent = !equal && index == 0
+                    let ink = Palette.ink.opacity(prominent ? 0.76 : 0.5)
+                    let accent = Color.accentColor.opacity(equal || prominent ? 1 : 0.65)
+                    let path = Path(roundedRect: pane, cornerRadius: 1.5) // design: miniature pane
+                    context.fill(path, with: .color(selected ? accent : ink))
+                }
+            }
+            .frame(width: size.width, height: size.height)
+            .frame(maxWidth: .infinity)
+            .frame(height: 46)
+            .background(Color.accentColor.opacity(selected ? 0.1 : 0), in: shape)
+            .overlay { if selected { shape.strokeBorder(Color.accentColor, lineWidth: 1.5) } }
+            .contentShape(Rectangle())
+        }
+        .accessibilityLabel(pattern.rawValue)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .keyTip(pattern.rawValue)
     }
 }
 

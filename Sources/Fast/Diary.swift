@@ -719,6 +719,12 @@ final class Diary: @unchecked Sendable {
     }
 
     func search(_ typed: String, done: @escaping ([String: Any]) -> Void) {
+        searchHistory(typed) { result, _ in done(result) }
+    }
+
+    /// Share the resolved date and site with the History field only. Other
+    /// diary clients (including agents) still receive just Yab's results.
+    func searchHistory(_ typed: String, done: @escaping ([String: Any], Filter) -> Void) {
         searchLock.lock()
         searchSerial &+= 1
         let serial = searchSerial
@@ -728,14 +734,15 @@ final class Diary: @unchecked Sendable {
             let latest = serial == self.searchSerial
             self.searchLock.unlock()
             guard latest else { return }
-            let result = self.searchNow(typed)
-            DispatchQueue.main.async { done(result) }
+            let filter = self.filter(typed)
+            let result = self.searchNow(typed, resolved: filter)
+            DispatchQueue.main.async { done(result, filter) }
         }
     }
 
-    private func searchNow(_ typed: String) -> [String: Any] {
+    private func searchNow(_ typed: String, resolved: Filter? = nil) -> [String: Any] {
         guard db != nil else { return ["results": []] }
-        let filter = self.filter(typed)
+        let filter = resolved ?? self.filter(typed)
         let terms = Diary.terms(filter.words)
         // A description, as opposed to a name: enough words to read the
         // page's text for.

@@ -3,6 +3,43 @@ import Testing
 @testable import Fast
 
 struct EngineStorageCarryTests {
+    @Test @MainActor func aMissingStorageReplyDoesNotBlockNewSites() async {
+        let records = WebKitStorageRecords()
+        var reply: (@MainActor (Set<String>) -> Void)?
+        let first = await records.read(timeout: 0.01) { reply = $0 }
+        #expect(first == nil)
+        let next = await records.read(timeout: 0.01) { _ in Issue.record("Repeated the blocked lookup") }
+        #expect(next == nil)
+        reply?(["example.test"])
+        let late = await records.read(timeout: 0.01) { _ in Issue.record("Lost the late reply") }
+        #expect(late == ["example.test"])
+    }
+
+    @Test @MainActor func anEmptyStoreIsDifferentFromAnUnansweredLookup() async {
+        let records = WebKitStorageRecords()
+        let result = await records.read(timeout: 0.01) { finish in finish([]) }
+        #expect(result == [])
+        let cached = await records.read(timeout: 0.01) { _ in Issue.record("Already answered") }
+        #expect(cached == [])
+    }
+
+    @Test @MainActor func simultaneousPagesShareStorageDiscovery() async {
+        let records = WebKitStorageRecords()
+        var calls = 0
+        @MainActor @Sendable func load() async -> Set<String>? {
+            await records.read(timeout: 1) { finish in
+                calls += 1
+                Task { @MainActor in finish(["example.test"]) }
+            }
+        }
+        async let one = load()
+        async let two = load()
+        let results = await (one, two)
+        #expect(results.0 == ["example.test"])
+        #expect(results.1 == ["example.test"])
+        #expect(calls == 1)
+    }
+
     @Test func anOriginIsSchemeHostAndPort() {
         #expect(EngineStorageCarry.origin(of: URL(string: "HTTPS://App.Example.com/path?q=1#x")!) == "https://app.example.com")
         #expect(EngineStorageCarry.origin(of: URL(string: "http://localhost:8080/")!) == "http://localhost:8080")

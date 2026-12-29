@@ -255,6 +255,7 @@ enum Command: String, CaseIterable {
 
     /// Existing menu actions share their metadata and routes in MenuCommands.
     case sharePage
+    case readingGuide, closeReadingGuide, askAgent, customizeTabMenu
     case back, forward, stopLoading, closeWindow, pasteAndGo, findNext, findPrevious
     case nextTab, previousTab, moveTabLeft, moveTabRight, renameTab, pickAllTabs, moveTabToWindow
     case moveToWindow, copyTabToWindow, keepTab, releaseTab, sleepTabs, keepSiteAwake, allowSiteSleep
@@ -275,6 +276,7 @@ enum Command: String, CaseIterable {
     case inspectChatProject, pinChatProject, unpinChatProject, archiveChatProject, unarchiveChatProject
     case renameChatProject, deleteChatProject, showProjectFiles, addProjectFiles, newProjectRoutine
     case enableProjectMemory, disableProjectMemory
+    case tabActivity
 
     var title: String {
         switch self {

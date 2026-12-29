@@ -29,7 +29,8 @@ enum PasswordAutofill {
 // request or an emptied password must not turn those reports into more fills.
 struct PasswordAutofillAttempts {
     private var document: String?
-    private var fields = Set<String>()
+    private enum Attempt { case pending, finished }
+    private var fields: [String: Attempt] = [:]
 
     mutating func begin(document: String?, field: String?) -> Bool {
         guard let document, !document.isEmpty, let field, !field.isEmpty else { return false }
@@ -37,7 +38,20 @@ struct PasswordAutofillAttempts {
             self.document = document
             fields.removeAll()
         }
-        return fields.insert(field).inserted
+        guard fields[field] == nil else { return false }
+        fields[field] = .pending
+        return true
+    }
+
+    mutating func finish(document: String?, field: String?) {
+        guard self.document == document, let field, fields[field] == .pending else { return }
+        fields[field] = .finished
+    }
+
+    // A click must not start a second fill while Touch ID or the page is answering.
+    mutating func retry(document: String?, field: String?) {
+        guard self.document == document, let field, fields[field] == .finished else { return }
+        fields[field] = nil
     }
 
     mutating func reset() {

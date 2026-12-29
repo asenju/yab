@@ -90,7 +90,12 @@ enum OtherHistory {
     /// lead to, and today's habits.
     private static func changed() {
         AgentHistory.forget()
-        Task { @MainActor in Noticing.shared.recountHabits() }
+        Task { @MainActor in
+            Noticing.shared.recountHabits()
+            for browser in BrowserWindows.shared.browsers where browser.query.place == .history {
+                browser.askHistory()
+            }
+        }
     }
 }
 
@@ -98,7 +103,9 @@ enum OtherHistory {
 /// history is read, on for those brought in from.
 struct OtherHistoryRows: View {
     @State private var choices = OtherHistory.choices
-    private let installed = Chromium.installed()
+    // The Codex browser partition is available for History search only.
+    // Keep it out of the browser import and credential catalogs.
+    private let installed = Chromium.installed() + (CrossBrowserHistory.codex.present ? [CrossBrowserHistory.codex] : [])
 
     var body: some View {
         if !installed.isEmpty {

@@ -35,6 +35,8 @@ enum Reader {
     static let leave = "window.__yabReader ? window.__yabReader.leave() : 'gone';"
     /// Whether the page has something to read, for the door that offers it.
     static let readable = script + "window.__yabReader.readable();"
+    /// On demand, in the same isolated world as the reader.
+    static let guide = script + PageScript.load("reading-guide")
     /// X mounts its article after navigation has finished. These are async
     /// function bodies for WebKit, with a bounded wait for that document.
     static let readableWhenReady = script + "return await window.__yabReader.ready() && window.__yabReader.readable();"
@@ -671,6 +673,8 @@ enum Reader {
         theme: theme,
         ready: ready,
         readable: readable,
+        article: function () { return now ? now.column : xArticle()?.body || best()?.el; },
+        around: around,
         enter: enter,
         leave: leave,
         on: function () { return !!now && now.phase !== 'leaving' && now.host.isConnected; }

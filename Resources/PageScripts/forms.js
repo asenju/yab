@@ -984,7 +984,7 @@
   // What was said last, and where the caret was then: a scroll's frame
   // that would say the same again says nothing.
   var said = null, saidAt = undefined, hung = true, saidBox = false;
-  function caret(scrolled) {
+  function caret(scrolled, clickedPassword) {
     var el = inside(document.activeElement);
     learn(el);
     var both = el && el.matches && el.matches('input') ? pair(el) : null;
@@ -1061,6 +1061,7 @@
       // The caret in a frame of the page: that frame says the rest.
       inFrame: !framed && !!at && /^i?frame$/i.test(at.tagName || '')
     };
+    if (secret && box === clickedPassword && message.automatic) message.retryPassword = true;
     // Where this frame is on the page is asked of the page, by these.
     if (framed) {
       message.href = location.href;
@@ -1076,6 +1077,15 @@
     said = words;
     window.webkit.messageHandlers.yabForms.postMessage(message);
   }
+
+  // Autofocus can spend the first attempt before the window is ready.
+  // Only a real press on the password itself may ask for another one.
+  document.addEventListener('click', function (event) {
+    if (!event.isTrusted || event.button !== 0 || event.detail !== 1) return;
+    var box = event.composedPath()[0];
+    if (box && box.tagName === 'INPUT' && box.type === 'password' && !box.value)
+      caret(false, box);
+  }, true);
 
   if (framed) {
     var early = window.__yabFormsSoon && window.__yabFormsSoon.take();

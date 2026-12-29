@@ -58,6 +58,7 @@ struct SearchPage: View {
         FieldSectionSettings(prefs: prefs)
         FieldUnderSettings(prefs: prefs)
         FieldPageSettings()
+        TabMenuSettings()
         QuickActionSettings()
         Section {
             // Chrome's, above its list of sites: what starts a site's

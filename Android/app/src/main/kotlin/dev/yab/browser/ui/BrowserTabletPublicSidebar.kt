@@ -25,7 +25,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -290,10 +289,4 @@ private fun TabletSidebarCommand(drawingOnly: Boolean, click: BrowserTabletSideb
         }
     } else TextButton(enabled = click?.current() == true, onClick = { click?.perform() }, modifier = modifier,
         contentPadding = PaddingValues(0.dp), colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurface), content = content)
-}
-
-@Composable
-private fun TabletSidebarCaption(title: String, modifier: Modifier = Modifier) {
-    Text(title, modifier.padding(horizontal = 8.dp, vertical = 4.dp), fontSize = 12.sp,
-        fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }

@@ -129,6 +129,7 @@ private struct FileItems: View {
         }
             .shortcut(.closeTab)
         Button("Close Window") {
+            if TabActivityWindow.shared.closeIfKey() { return }
             if !DocumentPiP.closeKeyWindow() { windows.activeWindow?.performClose(nil) }
         }
             .shortcut(.closeWindow)
@@ -211,6 +212,10 @@ private struct ViewItems: View {
         Button("Reading Mode") { selected.toggleReader() }
             .shortcut(.reader)
         ReaderAppearanceMenu(browser: selected)
+        Button(selected.readingGuide == nil ? "Reading Guide" : "Close Reading Guide") {
+            selected.toggleReadingGuide()
+        }
+        .disabled(selected.readingGuide == nil && !selected.canGuideReading)
         TranslatePageMenu(browser: selected, translation: selected.pageTranslation)
         // A page that came as JSON, as text or as a tree (JSONView.swift).
         Button(selected.jsonFront?.json?.shown == .tree ? "Show JSON as Text" : "Show JSON as Tree") { selected.toggleJSON() }
@@ -219,6 +224,8 @@ private struct ViewItems: View {
         Button("Float Video") { selected.toggleFloat() }
             .shortcut(.float)
         Divider()
+        Button(Command.tabActivity.title) { Command.tabActivity.run(in: selected) }
+            .disabled(!Command.tabActivity.available(in: selected))
         // The page's own panel: what to do with it, its extensions,
         // what this site is allowed and what was hidden on it.
         Button("Site Controls") { selected.toggleExtensions() }
@@ -1208,6 +1215,13 @@ struct ContentView: View {
                 .modifier(HeadSunk(peek: browser.headPeek, band: sidebar && browser.headBand, laid: laid, shelf: shelfRoom))
 
                 // On the right, the same room after the page.
+                // With no docked tab column, give the guide its own room
+                // without switching tab layouts or covering the article.
+                if (!sidebar || shut), let guide = browser.readingGuide {
+                    ReadingGuidePanel(guide: guide, close: browser.closeReadingGuide)
+                        .frame(width: max(224, browser.prefs.sideWidth))
+                        .padding(.top, band + shelfRoom + Metrics.strip)
+                }
                 if sidebar && browser.flank == .right {
                     Color.clear
                         .frame(width: browser.sideShown)

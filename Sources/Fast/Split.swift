@@ -198,6 +198,8 @@ final class SplitBook {
     /// the bench.
     var asked: CFTimeInterval = 0
     var moved: CFTimeInterval = 0
+    /// Each space keeps its other groups while one layout owns the stages.
+    var otherTiles: [UUID: [TabTiles]] = [:]
 }
 
 extension Browser {
@@ -869,7 +871,7 @@ extension Browser {
             guard canCarry(tab, beside: current) else { return select(tab) }
             split(tab, with: current)
         case .instead(let partner):
-            guard let both = pair(of: current.id), pair(of: tab.id) == nil, !tab.bench,
+            guard let both = pair(of: current.id), pair(of: tab.id) == nil, !isTiled(tab.id), !tab.bench,
                   !folderBook.theirs(tab), tab.address != nil else { return select(tab) }
             replace(partner, in: both, with: carried(tab))
         }

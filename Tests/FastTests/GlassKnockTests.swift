@@ -23,6 +23,8 @@ struct GlassKnockTests {
         let now = CACurrentMediaTime() + 1
         #expect(Knock.due(at: now))
         #expect(!Knock.due(at: now + Knock.apart / 2))
-        #expect(Knock.due(at: now + Knock.apart))
+        let deadline = now + Knock.apart
+        #expect(!Knock.due(at: deadline.nextDown))
+        #expect(Knock.due(at: deadline))
     }
 }

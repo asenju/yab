@@ -163,6 +163,13 @@ struct AddressBar: View {
                 // keeps no room: the site stands in the middle of the band
                 // whatever the doors (BandLayout).
                 if takes, ReadingDoor.offered(tab) {
+                    if browser.activeID == tab.id, browser.canGuideReading {
+                        Door(icon: "highlighter", on: browser.readingGuide != nil, help: "Reading Guide") {
+                            browser.toggleReadingGuide()
+                        }
+                        .accessibilityLabel("Reading Guide")
+                        .bandControl()
+                    }
                     ReadingDoor(browser: browser, tab: tab, own: half)
                         .bandControl()
                         .opacity(quiet ? 0 : 1)

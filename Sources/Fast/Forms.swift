@@ -123,7 +123,8 @@ final class FormRelay: NSObject, PageScriptReceiving {
                     } else if tab?.fieldCode == true || body["typing"] as? Bool == true {
                         tab?.waitingCode = nil
                     }
-                    tab?.fieldFocused(CGRect(x: x, y: y, width: w, height: h))
+                    tab?.fieldFocused(CGRect(x: x, y: y, width: w, height: h),
+                                      retryPassword: body["retryPassword"] as? Bool == true)
                 } else {
                     tab?.fieldAutomatic = false
                     tab?.fieldFocused(nil)

@@ -149,6 +149,138 @@ struct TabTilesTests {
         try body(browser, home, away.id, tabs)
     }
 
+    @Test(arguments: [false, true])
+    func puttingDownATileKeepsItsRowButLeavesTheGrid(pinned: Bool) {
+        acrossSpaces { browser, _, _, tabs in
+            let first = tabs[0]
+            if pinned { first.pin = "K" } else { first.kept = true }
+            browser.tileTabs(4)
+            browser.focus(tabs[1])
+            first.magnify(to: 1.5)
+            #expect(browser.visibleTiles?.ids.count == 4)
+
+            browser.close(first)
+
+            let remaining = tabs[1...3].map(\.id)
+            #expect(browser.tabs.contains { $0 === first })
+            #expect(first.asleep)
+            #expect(first.zoom == 1)
+            #expect(browser.activeID == tabs[1].id)
+            #expect(browser.visibleTiles?.ids == remaining)
+            #expect(Set(browser.stages.compactMap { $0 }) == Set(remaining))
+        }
+    }
+
+    @Test func puttingDownSeveralTilesClearsTheGroup() {
+        acrossSpaces { browser, _, _, tabs in
+            tabs[0].pin = "K"
+            tabs[1].kept = true
+            browser.tileTabs(4)
+            browser.focus(tabs[2])
+            #expect(browser.visibleTiles?.ids.count == 4)
+
+            browser.close([tabs[0], tabs[1]])
+
+            #expect(tabs[0].asleep && tabs[1].asleep)
+            #expect(browser.tiles == nil)
+            #expect(browser.stages.compactMap { $0 } == [tabs[2].id])
+        }
+    }
+
+    @Test func optionClickingATileFromAPairSelectsItsGroup() {
+        acrossSpaces { browser, _, _, tabs in
+            browser.splitBook.place = CGRect(x: 0, y: 0, width: 1440, height: 900)
+            browser.tileTabs(3)
+            let pair = Pair(first: tabs[3].id, second: tabs[4].id)
+            browser.pairs = [pair]
+            browser.select(tabs[3])
+            #expect(browser.stagePair == pair)
+
+            browser.splitClick(tabs[1])
+
+            #expect(browser.activeID == tabs[1].id)
+            #expect(browser.visibleTiles?.ids == tabs.prefix(3).map(\.id))
+            #expect(browser.pairs == [pair])
+        }
+    }
+
+    @Test func multipleTileGroupsComeBackWithTheirSpace() {
+        acrossSpaces { browser, home, away, tabs in
+            browser.addSidebarTile(tabs[1], onto: tabs[0])
+            browser.arrangeTiles(.rows)
+            let first = browser.tiles
+            browser.addSidebarTile(tabs[3], onto: tabs[2])
+            let second = browser.tiles
+            browser.switchSpace(to: away)
+            #expect(browser.sidebarGroups.isEmpty)
+            browser.switchSpace(to: home)
+            #expect(browser.visibleTiles == second)
+            #expect(browser.sidebarGroups.count == 2)
+            browser.select(tabs[0])
+            #expect(browser.visibleTiles == first)
+            browser.close(tabs[3])
+            #expect(browser.visibleTiles == first)
+            #expect(browser.sidebarGroups.count == 1)
+        }
+    }
+
+    @Test func transferAndUndoRestoreTheCorrectGroupsOnReload() throws {
+        try acrossSpaces { browser, home, _, tabs in
+            let source = TabTiles(ids: tabs.prefix(3).map(\.id))
+            let target = TabTiles(ids: tabs.suffix(2).map(\.id))
+            browser.setTiles(source, previous: tabs)
+            browser.otherTileGroups = [target]
+            for (i, tab) in tabs.enumerated() {
+                tab.restore(url: URL(string: "https://example.invalid/\(i)")!, title: "Page \(i)")
+            }
+            @MainActor func readGroups() throws -> [[Int]] {
+                let previous = browser.otherTileGroups
+                let row = browser.loadRow(home)
+                defer {
+                    browser.otherTileGroups = previous
+                    row.tabs.forEach { $0.close() }
+                }
+                try #require(row.tabs.count == 5)
+                return browser.tileGroups(row.tiles, in: home).map { group in
+                    group.ids.compactMap { id in
+                        Int(row.tabs.first { $0.id == id }?.address?.lastPathComponent ?? "")
+                    }
+                }
+            }
+            browser.addSidebarTile(tabs[1], onto: tabs[4])
+            Session.land { browser.writeSession(now: true) }
+            let moved = try readGroups()
+            #expect(moved == [[0, 2], [3, 4, 1]])
+            #expect(browser.undoWindow())
+            let restored = try readGroups()
+            #expect(restored == [[0, 1, 2], [3, 4]])
+        }
+    }
+
+    @Test func groupsSurviveSessionReloadWithFreshTabIDs() throws {
+        try acrossSpaces { browser, home, _, tabs in
+            browser.addSidebarTile(tabs[1], onto: tabs[0])
+            browser.arrangeTiles(.rows)
+            browser.tiles?.shares = [0: 0.41]
+            browser.addSidebarTile(tabs[3], onto: tabs[2])
+            for (i, tab) in tabs.enumerated() {
+                tab.restore(url: URL(string: "https://example.invalid/\(i)")!, title: "Page \(i)")
+            }
+            Session.land { browser.writeSession(now: true) }
+            let saved = Session.read(space: home, window: browser.windowID)
+            #expect(saved.tabs.count == 5)
+            let row = browser.loadRow(home)
+            defer { row.tabs.forEach { $0.close() } }
+            let groups = browser.tileGroups(row.tiles, in: home)
+            try #require(groups.count == 2 && row.tabs.count == 5)
+            #expect(groups[0].ids == [row.tabs[2].id, row.tabs[3].id])
+            #expect(groups[1].ids == [row.tabs[0].id, row.tabs[1].id])
+            #expect(groups[1].pattern == .rows)
+            #expect(groups[1].shares == [0: 0.41])
+            #expect(row.tabs[0].id != tabs[0].id)
+        }
+    }
+
     @Test func tilesComeBackWithTheirSpace() {
         for count in 3...4 {
             acrossSpaces { browser, home, away, tabs in

@@ -41,6 +41,12 @@ struct PlaceItem: Identifiable {
     /// Something new there, not seen yet: the tag in the accent.
     var fresh = false
     let what: PlaceThing
+
+    /// Only Yab's own visits have previews and can be deleted here.
+    var externalVisit: Bool {
+        if case .visit = what { return id.hasPrefix("other.") }
+        return false
+    }
 }
 
 /// What a place's row is.
@@ -678,6 +684,7 @@ extension Browser {
         if !more {
             query.historySearchWork?.cancel()
             query.historySearchWork = nil
+            query.stock.visits.removeAll(where: \.externalVisit)
         }
         if more {
             guard query.placeFilter != FieldPlace.byThread, query.stock.threadPages == nil,
@@ -685,9 +692,10 @@ extension Browser {
                   case .visit(_, _, _, let last, _)? = query.stock.visits.last?.what else { return }
             query.stock.ended = true
             let before = last.timeIntervalSince1970
+            let asked = query.stock.asked
             let known = Set(query.stock.visits.map(\.id))
             Diary.shared.list(before: before, from: historyFrom(), host: query.stock.site, limit: 80) { [weak self] rows in
-                guard let self, self.query.place == .history else { return }
+                guard let self, self.query.place == .history, self.query.stock.asked == asked else { return }
                 let items = self.visitItems(rows, words: "").filter { !known.contains($0.id) }
                 self.query.stock.visits += items
                 self.query.stock.ended = rows.count < 80
@@ -703,7 +711,9 @@ extension Browser {
         let from = historyFrom()
         let take: ([[String: Any]]) -> Void = { [weak self] rows in
             guard let self, self.query.stock.asked == asked, self.query.place == .history else { return }
+            self.query.stock.jumps.removeAll()
             self.query.stock.visits = self.visitItems(rows, words: words)
+            self.query.stock.version += 1
             self.query.stock.ended = !words.isEmpty || rows.count < 80
             if self.query.spot >= self.query.stock.visits.count { self.query.spot = max(0, self.query.stock.visits.count - 1) }
         }
@@ -712,13 +722,55 @@ extension Browser {
         } else {
             let work = DispatchWorkItem { [weak self] in
                 guard let self, self.query.stock.asked == asked, self.query.place == .history else { return }
-                Diary.shared.search(self.query.stock.site.map { "site:\($0) " + words } ?? words) {
-                    result in take(result["results"] as? [[String: Any]] ?? [])
+                guard let work = self.query.historySearchWork else { return }
+                Diary.shared.searchHistory(self.query.stock.site.map { "site:\($0) " + words } ?? words) { [weak self] result, filter in
+                    guard let self, self.query.historySearchWork === work, self.query.place == .history else { return }
+                    take(result["results"] as? [[String: Any]] ?? [])
+                    guard !self.privateBrowsing, self.query.stock.threadPages == nil else { return }
+                    let request = CrossBrowserHistory.Request(filter, since: from)
+                    CrossBrowserHistory.queue.async(execute: DispatchWorkItem { [weak self] in
+                        guard !work.isCancelled else { return }
+                        let matches = CrossBrowserHistory.find(request, in: CrossBrowserHistory.sources) { work.isCancelled }
+                        guard !matches.isEmpty, !work.isCancelled else { return }
+                        DispatchQueue.main.async { [weak self] in
+                            guard let self, self.query.historySearchWork === work, self.query.place == .history,
+                                  !self.privateBrowsing, self.query.stock.asked == asked else { return }
+                            self.includeHistory(matches, for: request)
+                        }
+                    })
                 }
             }
             query.historySearchWork = work
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.05, execute: work)
         }
+    }
+
+    /// Keep Yab's copy (including text matches and actions). Other browsers'
+    /// all-word matches precede the diary's partial matches.
+    private func includeHistory(_ matches: [CrossBrowserHistory.Match], for request: CrossBrowserHistory.Request) {
+        let local = query.stock.visits
+        var known = Set<String>()
+        var direct = [PlaceItem](), partial = [PlaceItem]()
+        for item in local {
+            guard case .visit(let url, _, let key, _, _) = item.what else { continue }
+            known.insert(key)
+            if request.matches(item.title + " " + item.source, address: url.absoluteString) { direct.append(item) }
+            else { partial.append(item) }
+        }
+        let choices = OtherHistory.choices
+        for hit in matches where choices[hit.browser] == true && known.insert(hit.key).inserted {
+            let host = Diary.host(hit.url)
+            let title = hit.title.isEmpty ? Address.pretty(hit.url) : hit.title
+            direct.append(PlaceItem(id: "other." + hit.key, section: Browser.day(hit.at), title: title,
+                                    source: "\(host) · \(hit.at.englishFormatted(date: .omitted, time: .shortened))",
+                                    tile: .site(host), tag: hit.browser,
+                                    what: .visit(url: hit.url, title: title, key: hit.key, at: hit.at, count: 1)))
+        }
+        let rows = direct + partial
+        guard rows.count > local.count else { return }
+        if query.spot > 0, local.indices.contains(query.spot),
+           let index = rows.firstIndex(where: { $0.id == local[query.spot].id }) { query.spot = index }
+        query.stock.visits = rows
     }
 
     /// Where History's filter starts it: today, this week, or all of it.
@@ -1306,7 +1358,7 @@ extension Browser {
         case .card(let card): return cardActions(card)
         case .address(let address): return addressActions(address)
         // A page in History or Bookmarks can be a favorite too (FieldFavorites).
-        case .visit(let url, let title, let key, _, _): return favoriting(url, named: title, visitActions(url, title: title, key: key))
+        case .visit(let url, let title, let key, _, _): return favoriting(url, named: title, visitActions(url, title: title, key: key, external: item.externalVisit))
         case .thread(let thread): return threadActions(thread)
         case .bookmark(let node):
             guard let url = node.url.flatMap(URL.init(string:)) else { return bookmarkActions(node) }
@@ -1834,9 +1886,9 @@ extension Browser {
         return out
     }
 
-    private func visitActions(_ url: URL, title: String, key: String) -> [FieldAction] {
+    private func visitActions(_ url: URL, title: String, key: String, external: Bool) -> [FieldAction] {
         let asking = self.asking
-        let goes = query.stock.jumps[key] ?? url
+        let goes = external ? url : (query.stock.jumps[key] ?? url)
         var out = [FieldAction(id: "open", title: self.openWords(asking), symbol: self.openSymbol(asking), image: ActionIcons.site(goes)) {
             self.close()
             self.place(goes, asking, from: self.active)
@@ -1851,6 +1903,10 @@ extension Browser {
             self.close()
             self.open(url, foreground: false, from: self.active)
         })
+        if external {
+            if let host = url.host() { out.append(onlySite(host, .history)) }
+            return out
+        }
         // Deleted, as the system browser and Chrome say it, in the red of what goes for
         // good; ⌘ or ⇧ picks more rows for one Delete (PlacePicks).
         out.append(FieldAction(id: "delete", title: "Delete from History", keys: Keymap.shared.text(.fieldDelete), symbol: "yab.page.trash", group: 3, danger: true) {

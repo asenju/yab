@@ -155,7 +155,7 @@ final class Installer: ObservableObject {
 
     static func running(_ app: URL) -> NSRunningApplication? {
         let path = app.resolvingSymlinksInPath().path
-        // Whatever its bundle id: a yab of before (see Install.isFormer)
+        // Whatever its bundle id: a yab of before (see Install.run)
         // is asked to quit like any other.
         return NSWorkspace.shared.runningApplications
             .first { $0.bundleURL?.resolvingSymlinksInPath().path == path }

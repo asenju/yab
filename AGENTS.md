@@ -16,6 +16,22 @@ CONTRIBUTING.md covers how to send a change; this file covers how to make one.
 - `./design-check --file PATH` checks a Swift file against the design
   system (shared frames, buttons, key marks). Fix what it reports.
 
+## Updating a daily Yab Dev installation
+
+- Build and test the candidate separately. Moving a running app can leave
+  existing tabs working while macOS blocks new renderers from loading CEF.
+- In the daily checkout, check `python3 scripts/runs/guard_dev.py` before
+  an update. Use `--enable` there on first setup or after recreating
+  `build/`. Leave test checkouts independent.
+- For an approved replacement or rollback, quit normally with permission
+  and wait for the browser and its YabCore to exit. Hold an exclusive,
+  nonblocking lock on `build/.app.lock` across the swap and verification.
+  This is the browser's own lock. Never truncate it, unlink it, take it
+  twice, or bypass it. If busy, leave the candidate staged.
+- Release the lock before reopening. Compare the running build and saved
+  tabs with the expected ones. Verify fresh pages in several new tabs,
+  since an existing renderer can hide a broken update.
+
 ## How much proof a change needs
 
 Pick the lowest level that fits:

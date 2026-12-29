@@ -129,6 +129,39 @@ enum Session {
     /// written, from memory while its write is still queued, without
     /// waiting for it, and from the disk once it has landed.
     static func read(space: UUID? = nil, window: UUID? = nil) -> Shape {
+        readRow(space: space, window: window).shape
+    }
+
+    /// Keep window-local layouts out of the shape shared with sync. Write
+    /// them alongside the tabs in the same queued, atomic session update.
+    struct StoredRow: Codable {
+        let shape: Shape
+        let groups: [TabTiles]
+
+        init(_ shape: Shape, groups: [TabTiles] = []) {
+            self.shape = shape
+            self.groups = groups
+        }
+
+        private enum Key: String, CodingKey { case tileGroups }
+
+        init(from decoder: Decoder) throws {
+            shape = try Shape(from: decoder)
+            let values = try decoder.container(keyedBy: Key.self)
+            // An old or unreadable layout must never cost the user any tabs.
+            groups = (try? values.decode([TabTiles].self, forKey: .tileGroups)) ?? []
+        }
+
+        func encode(to encoder: Encoder) throws {
+            try shape.encode(to: encoder)
+            if !groups.isEmpty {
+                var values = encoder.container(keyedBy: Key.self)
+                try values.encode(groups, forKey: .tileGroups)
+            }
+        }
+    }
+
+    static func readRow(space: UUID? = nil, window: UUID? = nil) -> StoredRow {
         MainBudget.chunk("session.read") {
             let file = file(space, window: window)
             if let queued = queued(file) { return queued }
@@ -139,14 +172,14 @@ enum Session {
     /// The last shape asked to be written to each file whose write has not
     /// landed yet, and how many of its writes are still queued.
     private static let pendingLock = NSLock()
-    private static var pending: [URL: (shape: Shape, count: Int)] = [:]
+    private static var pending: [URL: (shape: StoredRow, count: Int)] = [:]
 
-    private static func queued(_ file: URL) -> Shape? {
+    private static func queued(_ file: URL) -> StoredRow? {
         pendingLock.lock(); defer { pendingLock.unlock() }
         return pending[file]?.shape
     }
 
-    private static func asked(_ file: URL, _ shape: Shape) {
+    private static func asked(_ file: URL, _ shape: StoredRow) {
         pendingLock.lock(); defer { pendingLock.unlock() }
         pending[file] = (shape, (pending[file]?.count ?? 0) + 1)
     }
@@ -157,16 +190,16 @@ enum Session {
         pending[file] = entry.count > 1 ? (entry.shape, entry.count - 1) : nil
     }
 
-    private static func readFile(_ file: URL) -> Shape {
+    private static func readFile(_ file: URL) -> StoredRow {
         // No row yet, a new space's or one an import is filling: none in
         // front, so what is put in it is not woken for it either.
-        guard let data = Store.contents(of: file) else { return Shape(tabs: [], front: nil) }
-        guard let shape = try? JSONDecoder().decode(Shape.self, from: data) else {
+        guard let data = Store.contents(of: file) else { return StoredRow(Shape(tabs: [], front: nil)) }
+        guard let shape = try? JSONDecoder().decode(StoredRow.self, from: data) else {
             // A file that's there but won't decode is not the same as no
             // file: something wrote it, and overwriting it on the next save
             // without a trace is how yesterday's tabs actually disappear.
             Store.quarantine(file)
-            return Shape(tabs: [], front: nil)
+            return StoredRow(Shape(tabs: [], front: nil))
         }
         return shape
     }
@@ -216,6 +249,11 @@ enum Session {
     /// disk. Both writes use the same queue; an interrupted clear leaves
     /// both copies for the recovery's identity merge on the next launch.
     static func write(now: Bool = false, space: UUID? = nil, window: UUID? = nil, clearing source: UUID? = nil, _ shape: Shape) {
+        write(now: now, space: space, window: window, clearing: source, groups: [], shape)
+    }
+
+    static func write(now: Bool, space: UUID?, window: UUID?, clearing source: UUID? = nil, groups: [TabTiles], _ row: Shape) {
+        let shape = StoredRow(row, groups: groups)
         let file = Session.file(space, window: window)
         let old = source.map { Session.file($0) }.flatMap { $0 == file ? nil : $0 }
         let empty = Shape(tabs: [], active: 0)
