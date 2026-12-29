@@ -206,7 +206,7 @@ struct FieldChip: View {
         }
         .font(.system(size: 13))
         .foregroundStyle(Ink.primary.opacity(0.8))
-        .padding(.leading, item.thumbnail == nil ? 4 : 4)
+        .padding(.leading, 4)
         .frame(height: Metrics.Chats.fieldChip)
         .background(ChatInk.fill(0.12), in: Capsule())
         .fixedSize()

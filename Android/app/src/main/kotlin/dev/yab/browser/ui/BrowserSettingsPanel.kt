@@ -228,7 +228,7 @@ internal fun BrowserSettingsPanel(
                     "Search" -> {
                         SettingsSection("Type an address to open a page, or words to search. This choice is kept on this device.") {
                             SearchEngine.entries.filter { it != SearchEngine.CUSTOM || BrowserAddress.validTemplate(state.settings.customSearchTemplate) }.forEach { engine ->
-                                IndexedSetting(SettingsRowId.engine(engine)) { ChoiceRow(engine.title, state.settings.searchEngine == engine) { if (actionCurrent()) controller.updateSettings(lease) { current -> current.copy(searchEngine = engine) } } }
+                                IndexedSetting(SettingsRowId.engine(engine)) { SettingsChoiceRow(engine.title, state.settings.searchEngine == engine) { if (actionCurrent()) controller.updateSettings(lease) { current -> current.copy(searchEngine = engine) } } }
                             }
                         }
                     }
@@ -236,7 +236,7 @@ internal fun BrowserSettingsPanel(
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             SettingsSection("System follows your device, light by day and dark at night if it is set so.") {
                                 BrowserAppearance.entries.forEach { look -> IndexedSetting(SettingsRowId.appearance(look)) {
-                                    ChoiceRow(look.name.lowercase(Locale.ROOT).replaceFirstChar(Char::titlecase), state.settings.appearance == look) {
+                                    SettingsChoiceRow(look.name.lowercase(Locale.ROOT).replaceFirstChar(Char::titlecase), state.settings.appearance == look) {
                                         if (actionCurrent()) controller.updateSettings(lease) { current -> current.copy(appearance = look) }
                                     }
                                 } }
@@ -384,33 +384,10 @@ private fun ToggleRow(title: String, checked: Boolean, icon: androidx.compose.ui
 }
 
 @Composable
-private fun ChoiceRow(title: String, selected: Boolean, choose: () -> Unit) = SettingsChoiceRow(title, selected, choose)
-
-@Composable
 internal fun SettingsChoiceRow(title: String, selected: Boolean, choose: () -> Unit) {
     val line = MaterialTheme.colorScheme.onSurface.copy(alpha = .12f)
     Row(Modifier.fillMaxWidth().drawBehind { drawLine(line, androidx.compose.ui.geometry.Offset(12.dp.toPx(), size.height),
         androidx.compose.ui.geometry.Offset(size.width, size.height), .5.dp.toPx()) }.clickable(onClick = choose).heightIn(min = 50.dp).padding(horizontal = 12.dp).semantics { this.selected = selected }, verticalAlignment = Alignment.CenterVertically) {
         Text(title, Modifier.weight(1f), fontSize = 17.sp); if (selected) Icon(YabGlyphs.Checkmark1Small, "Selected", Modifier.size(18.dp))
     }
-}
-
-/** The iPhone's page glyphs (SettingsIndex.glyph), so every page has its own mark. */
-private fun settingIcon(title: String) = when (title) {
-    SettingsPage.GENERAL.title -> YabGlyphs.SettingsGear1
-    SettingsPage.SEARCH.title -> YabGlyphs.MagnifyingGlass
-    SettingsPage.APPEARANCE.title -> YabGlyphs.Moon
-    SettingsPage.APP_ICON.title -> YabGlyphs.Apps
-    SettingsPage.AI.title -> YabGlyphs.Sparkle
-    SettingsPage.TABS.title -> YabGlyphs.SquareBehindSquare1
-    SettingsPage.SPACES.title -> YabGlyphs.Window
-    SettingsPage.HISTORY.title -> YabGlyphs.History
-    SettingsPage.PASSWORDS.title -> YabGlyphs.Key1
-    SettingsPage.AUTOFILL.title -> YabGlyphs.CreditCard1
-    SettingsPage.PRIVACY.title -> YabGlyphs.Lock
-    SettingsPage.FEEDBACK.title -> YabGlyphs.ChatBubble7
-    SettingsPage.SYNC.title -> YabGlyphs.ArrowRotateClockwise
-    SettingsPage.EXTENSIONS.title -> YabGlyphs.Plugin1
-    SettingsPage.ABOUT.title -> YabGlyphs.CircleInfo
-    else -> YabGlyphs.SettingsGear1
 }

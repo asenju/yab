@@ -69,54 +69,64 @@ final class SnoozedTabs {
         return out
     }
 
-    /// `closed`: their lines in Recently Closed, in the same order.
-    func add(_ new: [Nap], closed: [Browser.Ghost]) {
+    /// Keep the tabs open until their return has been saved.
+    func add(_ new: [Nap]) -> Bool {
+        save(naps + new)
+    }
+
+    /// Their lines in Recently Closed, in the same order.
+    func remember(_ new: [Nap], closed: [Browser.Ghost]) {
         if new.count == closed.count { for (nap, ghost) in zip(new, closed) { ghosts[nap.id] = ghost } }
-        naps += new
-        changed()
     }
 
-    /// ⌘Z, ⇧⌘T or the History menu brought these back: not due any more.
-    func reopened(_ back: [Browser.Ghost]) {
+    /// Cancel the return before ⌘Z, ⇧⌘T or the History menu reopens a tab.
+    func prepareToReopen(_ back: [Browser.Ghost], in browser: Browser) -> Bool {
         let ids = Set(back.map(\.id))
-        drop(Set(naps.map(\.id).filter { id in ghosts[id].map { ids.contains($0.id) } ?? false }))
+        return drop(Set(naps.map(\.id).filter { id in ghosts[id].map { ids.contains($0.id) } ?? false }), reportingTo: browser)
     }
 
-    func drop(_ ids: Set<UUID>) {
-        guard !ids.isEmpty else { return }
-        naps.removeAll { ids.contains($0.id) }
+    @discardableResult
+    func drop(_ ids: Set<UUID>, reportingTo browser: Browser? = nil) -> Bool {
+        guard !ids.isEmpty else { return true }
+        guard save(naps.filter { !ids.contains($0.id) }) else {
+            browser?.snoozeSaveFailed()
+            return false
+        }
         for id in ids { ghosts[id] = nil }
-        changed()
+        return true
     }
 
     /// Before its time, from the list, and in front. `given`: a test's
     /// browser, which is no window.
-    func bringBack(_ id: UUID, in given: Browser? = nil) {
-        guard let nap = naps.first(where: { $0.id == id }), let back = take(nap, in: given) else { return }
-        drop([id])
+    func bringBack(_ id: UUID, in given: Browser? = nil, reportingTo browser: Browser? = nil) {
+        guard let back = take(naps.filter { $0.id == id }, in: given, reportingTo: browser ?? given).first else { return }
         _ = BrowserWindows.shared.reveal(back.tab.id)
     }
 
     /// Every one whose time has come, back.
     func wake(now: Date = Date(), in given: Browser? = nil) {
-        // The first put away ends up on top.
-        var back: [(nap: Nap, browser: Browser, tab: Tab)] = []
-        for nap in naps.filter({ $0.until <= now }).reversed() {
-            guard let found = take(nap, in: given) else { continue }
-            found.tab.chatDone = ChatBusy.Done(at: now, word: "Back from snooze")
-            back.insert((nap, found.browser, found.tab), at: 0)
-        }
+        let back = take(naps.filter { $0.until <= now }, in: given)
         guard !back.isEmpty else { return schedule() }
-        drop(Set(back.map(\.nap.id)))
+        for item in back { item.tab.chatDone = ChatBusy.Done(at: now, word: "Back from snooze") }
         tell(back)
     }
 
-    /// Nil with no window for it to be in.
-    private func take(_ nap: Nap, in given: Browser?) -> (browser: Browser, tab: Tab)? {
-        guard let browser = given ?? Self.home(of: nap), let url = URL(string: nap.tab.url) else { return nil }
-        let ghost = ghosts[nap.id]
-        if let ghost { for window in BrowserWindows.shared.browsers + [browser] { window.forgetGhost(ghost) } }
-        return (browser, browser.unsnooze(nap.tab, at: url, in: nap.space, history: ghost?.history))
+    /// Leave tabs without a window queued. Save all removals together before
+    /// restoring any tab, so a failed save can't bring it back again later.
+    private func take(_ due: [Nap], in given: Browser?, reportingTo browser: Browser? = nil) -> [(nap: Nap, browser: Browser, tab: Tab)] {
+        let ready = due.compactMap { nap -> (Nap, Browser, URL, Browser.Ghost?)? in
+            guard let browser = given ?? Self.home(of: nap), let url = URL(string: nap.tab.url) else { return nil }
+            return (nap, browser, url, ghosts[nap.id])
+        }
+        guard drop(Set(ready.map { $0.0.id }), reportingTo: browser) else { return [] }
+        // The first put away ends up on top.
+        var back: [(nap: Nap, browser: Browser, tab: Tab)] = []
+        for (nap, browser, url, ghost) in ready.reversed() {
+            if let ghost { for window in BrowserWindows.shared.browsers + [browser] { window.forgetGhost(ghost) } }
+            let tab = browser.unsnooze(nap.tab, at: url, in: nap.space, history: ghost?.history)
+            back.insert((nap, browser, tab), at: 0)
+        }
+        return back
     }
 
     /// The window it was in, or the first if that has gone; another in
@@ -155,12 +165,18 @@ final class SnoozedTabs {
         }
     }
 
-    private func changed() {
-        if let data = try? JSONEncoder().encode(naps) {
-            try? FileManager.default.createDirectory(at: Store.folder, withIntermediateDirectories: true)
-            try? data.write(to: Self.file, options: .atomic)
+    private func save(_ next: [Nap]) -> Bool {
+        do {
+            let data = try JSONEncoder().encode(next)
+            try FileManager.default.createDirectory(at: Store.folder, withIntermediateDirectories: true)
+            try data.write(to: Self.file, options: .atomic)
+        } catch {
+            NSLog("Yab: couldn't save snoozed tabs")
+            return false
         }
+        naps = next
         schedule()
+        return true
     }
 
     /// One timer, for the next one due. One that is due and still here had
@@ -189,6 +205,10 @@ extension Browser {
             && !Browser.hosts(tab) && !Agents.shared.sealed(tab) && !tab.onCall && Session.address(of: tab) != nil
     }
 
+    fileprivate func snoozeSaveFailed() {
+        toaster.pop("Couldn’t save snoozed tabs", mark: "exclamationmark.triangle")
+    }
+
     /// Closed as ⌘W closes them, a page holding something typed asked
     /// first, and due back at `until`.
     func snooze(_ group: [Tab], until: Date) {
@@ -202,13 +222,17 @@ extension Browser {
                     SnoozedTabs.Nap(tab: $0, space: tab.homeSpace ?? self.spaceID, window: self.windowID, until: until)
                 }
             }
-            guard !naps.isEmpty else { return }
+            guard !naps.isEmpty, naps.count == still.count else { return }
+            guard SnoozedTabs.shared.add(naps) else {
+                self.snoozeSaveFailed()
+                return
+            }
             let known = Set(self.ghosts.map(\.id))
             self.close(still)
             // Half of a split goes a frame later: now, for its ghost.
             self.settleNow()
             let closed = self.ghosts.filter { !known.contains($0.id) }.sorted { $0.index < $1.index }
-            SnoozedTabs.shared.add(naps, closed: closed)
+            SnoozedTabs.shared.remember(naps, closed: closed)
             self.toaster.pop((naps.count > 1 ? "\(naps.count) tabs back " : "Back ") + MailLater.said(until, now: Date()), mark: "clock", undo: { [weak self] in
                 guard let self, let ghost = self.ghosts.last(where: { ghost in closed.contains { $0.id == ghost.id } }) else { return }
                 self.reopen(from: ghost)
@@ -262,8 +286,8 @@ extension Browser {
         for nap in SnoozedTabs.shared.naps.sorted(by: { $0.until < $1.until }) {
             let item = NSMenuItem(title: "\(nap.label), \(MailLater.said(nap.until, now: Date()))", action: nil, keyEquivalent: "")
             let acts = NSMenu()
-            acts.addItem(PageMenuItem("Bring Back Now") { SnoozedTabs.shared.bringBack(nap.id) })
-            acts.addItem(PageMenuItem("Remove") { SnoozedTabs.shared.drop([nap.id]) })
+            acts.addItem(PageMenuItem("Bring Back Now") { SnoozedTabs.shared.bringBack(nap.id, reportingTo: self) })
+            acts.addItem(PageMenuItem("Remove") { SnoozedTabs.shared.drop([nap.id], reportingTo: self) })
             item.submenu = acts
             menu.addItem(item)
         }
@@ -299,7 +323,7 @@ extension SnoozedTabs {
         if operation == nil || operation == .snoozedTabs {
             out += shared.naps.map { nap in
                 MenuCommandTarget(id: "snoozedTabs:" + nap.id.uuidString, operation: .snoozedTabs,
-                                  title: "Bring Back \(nap.label)", symbol: "clock", opens: true) { _ in shared.bringBack(nap.id) }
+                                  title: "Bring Back \(nap.label)", symbol: "clock", opens: true) { shared.bringBack(nap.id, reportingTo: $0) }
             }
         }
         return out

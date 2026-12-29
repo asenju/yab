@@ -5273,6 +5273,7 @@ final class Browser: NSObject, ObservableObject, Relaying {
         // Put back from the front: each goes to where it stood when the row
         // still held the ones before it.
         let group = ghosts.filter { $0.batch == batch }.sorted { $0.index < $1.index }
+        guard SnoozedTabs.shared.prepareToReopen(group, in: self) else { return }
         ghosts.removeAll { $0.batch == batch }
         var row = tabs
         let pins = keptEnd
@@ -5301,6 +5302,7 @@ final class Browser: NSObject, ObservableObject, Relaying {
 
     /// One of them by name, from the History menu.
     func reopen(_ ghost: Ghost) {
+        guard SnoozedTabs.shared.prepareToReopen([ghost], in: self) else { return }
         let empty = active == nil
         ghosts.removeAll { $0.id == ghost.id }
         let tab = Tab(configuration: configuration(for: ghost.url))
@@ -5358,6 +5360,7 @@ final class Browser: NSObject, ObservableObject, Relaying {
     @discardableResult
     func bringBack(_ batch: UUID) -> [Tab] {
         let group = ghosts.filter { $0.batch == batch }.sorted { $0.index < $1.index }
+        guard SnoozedTabs.shared.prepareToReopen(group, in: self) else { return [] }
         ghosts.removeAll { $0.batch == batch }
         var back: [(Tab, Ghost)] = []
         for ghost in group {
@@ -5392,7 +5395,6 @@ final class Browser: NSObject, ObservableObject, Relaying {
     /// Kept tabs removed by hand, kept again by ⌘Z: in the folder they
     /// left, which comes back with them if it went with its last tab.
     private func rekeep(_ back: [(Tab, Ghost)]) {
-        SnoozedTabs.shared.reopened(back.map(\.1))
         // In the order they stood among the kept, each where it was.
         for (tab, ghost) in back.sorted(by: { ($0.1.keptAt ?? .max) < ($1.1.keptAt ?? .max) }) where ghost.kept {
             keepTabs([tab], in: ghost.nest, at: keptSpot(for: ghost, besides: tab))

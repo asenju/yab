@@ -800,6 +800,3 @@ internal fun rememberWorkspaceEntry(controller: BrowserController): WorkspaceEnt
     return remember(controller, window.generation, source, lifetime, state.tab, state.workspace,
         state.surface, state.surfaceEpoch, state.selectedSpaceId, state.space?.websiteProfile) { controller.captureWorkspaceEntry() }
 }
-
-@Composable
-private fun SectionCaption(title: String, modifier: Modifier = Modifier) { Text(title, modifier.padding(horizontal = 8.dp, vertical = 4.dp), fontSize = 12.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurfaceVariant) }

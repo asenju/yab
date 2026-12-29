@@ -57,12 +57,6 @@ struct ColumnItem {
 
     /// A pin, or the cell one takes.
     var isPin: Bool { kind.isPinCell }
-    private var unusedIsPin: Bool {
-        switch kind {
-        case .pin, .pinGap: return true
-        default: return false
-        }
-    }
 
     /// The tab the row is, or the first of a pair.
     var tab: Tab? {

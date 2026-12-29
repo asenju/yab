@@ -1253,8 +1253,6 @@ extension Browser {
         ids.filter { store in !spaces.contains { $0.ownSignIns && Spaces.signIn(of: $0.id) == store } }
     }
 
-    private func eraseUnused(_ ids: [UUID]) { unusedStores(ids).forEach(Spaces.erase) }
-
     /// Dragged to another place in the tray's list, the first space too.
     func moveSpace(_ id: UUID, to index: Int) {
         guard let from = spaces.firstIndex(where: { $0.id == id }),

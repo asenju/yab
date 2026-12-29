@@ -123,5 +123,5 @@
     if(types.includes('indexedDB')){for(const d of await indexedDB.databases())await new Promise((resolve,reject)=>{const q=indexedDB.deleteDatabase(d.name);q.onsuccess=resolve;q.onerror=()=>reject(q.error);q.onblocked=()=>reject(Error('Close database connections before clearing '+d.name))});cleared.push('indexedDB')}
     return JSON.stringify({cleared});
   },p||{}));
-  W.fn['application.resource']=async p=>{const r=await call('Page.getResourceContent',{frameId:p.frame,url:p.url});return json({body:r.base64Encoded?r.content:r.content,base64:!!r.base64Encoded})};
+  W.fn['application.resource']=async p=>{const r=await call('Page.getResourceContent',{frameId:p.frame,url:p.url});return json({body:r.content,base64:!!r.base64Encoded})};
 })();

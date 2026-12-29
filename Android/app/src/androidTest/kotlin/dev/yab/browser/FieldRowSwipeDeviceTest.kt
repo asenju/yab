@@ -34,16 +34,7 @@ class FieldRowSwipeDeviceTest {
         val personal = BrowserSpace("personal", "Personal", tabs = originalPins + listOf(document) + (1..18).map {
             BrowserTab("page-$it", "https://example.test/$it", "A useful page $it", createdAt = it.toLong() + 1)
         }, currentTabId = document.id)
-        val engine = object : BrowserEngine {
-            override fun activate(tab: BrowserTab, profile: WebsiteProfile) {}
-            override fun navigate(tab: BrowserTab, url: String, profile: WebsiteProfile) {}
-            override fun goBack(tabId: String) {}
-            override fun goForward(tabId: String) {}
-            override fun reload(tabId: String) {}
-            override fun stop(tabId: String) {}
-            override fun close(tabId: String) {}
-            override suspend fun clearWebsiteData(profileIds: Set<String>) {}
-        }
+        val engine = BrowserInstrumentedTest.NoNetworkEngine()
         val browser = BrowserController(object : BrowserRepository {
             override suspend fun load() = BrowserSnapshot(spaces = listOf(personal, BrowserSpace("work", "Work")), selectedSpaceId = personal.id,
                 settings = BrowserSettings(welcomed = true, appearance = BrowserAppearance.LIGHT))

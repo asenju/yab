@@ -1325,13 +1325,6 @@ private fun PrivateCover(onUnlock: () -> Unit, onLeave: () -> Unit) {
 }
 
 @Composable
-private fun PageTile(title: String, icon: ImageVector, enabled: Boolean = true, action: () -> Unit) {
-    Column(Modifier.alpha(if (enabled) 1f else 0.38f).clip(RoundedCornerShape(16.dp)).clickable(enabled = enabled, onClick = action).padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Icon(icon, null, Modifier.size(24.dp)); Text(title, Modifier.padding(top = 6.dp), fontSize = 12.sp)
-    }
-}
-
-@Composable
 internal fun ActionRow(title: String, icon: ImageVector? = null, subtitle: String? = null, trailing: String? = null, danger: Boolean = false, action: (() -> Unit)? = null) {
     val ink = LocalBrowserRowInk.current
     val color = if (danger) MaterialTheme.colorScheme.error else ink ?: MaterialTheme.colorScheme.onSurface
@@ -1361,15 +1354,6 @@ internal fun PanelHeader(title: String, close: () -> Unit, back: (() -> Unit)? =
         if (back != null) IconButton(onClick = back) { Icon(YabGlyphs.ChevronLeft, "Back") }
         Text(title, Modifier.weight(1f).padding(start = if (back == null) 16.dp else 0.dp), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
         IconButton(onClick = close) { Icon(YabGlyphs.CrossMedium, "Close") }
-    }
-}
-
-@Composable
-internal fun FullPanel(title: String, close: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
-    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.22f)).padding(8.dp).statusBarsPadding().navigationBarsPadding()) {
-        Surface(shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.surface, modifier = Modifier.fillMaxSize()) {
-            Column { if (title.isNotEmpty()) PanelHeader(title, close); content() }
-        }
     }
 }
 

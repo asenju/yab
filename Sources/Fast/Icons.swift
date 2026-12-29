@@ -476,7 +476,7 @@ final class Favicons {
         // Until commit the live DOM is still the previous document's.
         // Reading it under the destination's URL would cache that old icon
         // as the new page's, even after retiring earlier request tickets.
-        guard !tab.awaitingDocumentMetadata,
+        guard !tab.gone, !tab.awaitingDocumentMetadata,
               let url = tab.address, let host = Favicons.site(url),
               url.scheme?.hasPrefix("http") == true
         else { return }
@@ -530,7 +530,7 @@ final class Favicons {
 
     /// Whether `ticket` is the tab's latest ask (`asked`).
     private func latest(_ ticket: Int, of tab: Tab) -> Bool {
-        asked.object(forKey: tab)?.intValue == ticket
+        !tab.gone && asked.object(forKey: tab)?.intValue == ticket
     }
 
     /// The kept icon's file read as `known` reads it, where it came from as

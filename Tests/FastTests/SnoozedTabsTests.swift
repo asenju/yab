@@ -123,6 +123,84 @@ struct SnoozedTabsTests {
         }
     }
 
+    /// A directory in place of the file makes an atomic write fail even as root.
+    private func withBlockedSave(_ body: () throws -> Void) throws {
+        let files = FileManager.default
+        let file = Store.file("snoozed.json")
+        let saved = Store.file(UUID().uuidString)
+        let exists = files.fileExists(atPath: file.path)
+        if exists { try files.moveItem(at: file, to: saved) }
+        defer { if exists { try? files.moveItem(at: saved, to: file) } }
+        try files.createDirectory(at: file, withIntermediateDirectories: true)
+        defer { try? files.removeItem(at: file) }
+        try body()
+    }
+
+    @Test func aFailedSaveLeavesTheTabsOpen() throws {
+        try window(3) { browser, tabs in
+            try withBlockedSave {
+                browser.snooze([tabs[1], tabs[2]], until: Date().addingTimeInterval(3600))
+                #expect(browser.tabs.map(\.id) == tabs.map(\.id))
+                #expect(browser.ghosts.isEmpty)
+                #expect(SnoozedTabs.shared.naps.isEmpty)
+                #expect(browser.toaster.undo == nil)
+                #expect(!browser.toaster.words.contains("back "))
+            }
+            #expect(SnoozedTabs().naps.isEmpty)
+        }
+    }
+
+    @Test func aFailedRemovalKeepsTheSnoozeUntilItCanBeSaved() throws {
+        try window(3) { browser, tabs in
+            let until = Date().addingTimeInterval(3600)
+            browser.snooze([tabs[1]], until: until)
+            let snoozed = SnoozedTabs.shared
+            let id = try #require(snoozed.naps.first?.id)
+            try withBlockedSave {
+                browser.toaster.undo?()
+                #expect(browser.tabs.count == 2 && browser.ghosts.count == 1)
+                #expect(browser.toaster.shown && browser.toaster.mark == "exclamationmark.triangle")
+                browser.toaster.dismiss()
+                #expect(!snoozed.drop([id], reportingTo: browser))
+                #expect(browser.toaster.shown && browser.toaster.mark == "exclamationmark.triangle")
+                #expect(snoozed.naps.map(\.id) == [id])
+                snoozed.bringBack(id, in: browser)
+                snoozed.wake(now: until, in: browser)
+                #expect(browser.tabs.count == 2 && browser.ghosts.count == 1)
+                #expect(snoozed.naps.map(\.id) == [id])
+            }
+            #expect(SnoozedTabs().naps.map(\.id) == [id])
+            snoozed.wake(now: until, in: browser)
+            #expect(browser.tabs.count == 3 && browser.ghosts.isEmpty)
+            #expect(SnoozedTabs().naps.isEmpty)
+        }
+    }
+
+    @Test func aFailedWindowUndoCanBeRetriedBeforeEarlierEdits() throws {
+        try window(3) { browser, tabs in
+            var earlierUndone = false
+            browser.did { earlierUndone = true }
+            browser.snooze([tabs[1]], until: Date().addingTimeInterval(3600))
+            browser.toaster.dismiss()
+            let id = try #require(SnoozedTabs.shared.naps.first?.id)
+            try withBlockedSave {
+                #expect(browser.undoWindow())
+                #expect(browser.toaster.shown && browser.toaster.mark == "exclamationmark.triangle")
+                browser.toaster.dismiss()
+                SnoozedTabs.shared.bringBack(id, in: browser)
+                #expect(browser.toaster.shown && browser.toaster.mark == "exclamationmark.triangle")
+                browser.toaster.dismiss()
+                #expect(browser.tabs.count == 2 && browser.ghosts.count == 1)
+            }
+            #expect(browser.undoWindow())
+            #expect(!earlierUndone)
+            #expect(browser.tabs.count == 3 && browser.ghosts.isEmpty)
+            #expect(SnoozedTabs().naps.isEmpty)
+            #expect(browser.undoWindow())
+            #expect(earlierUndone)
+        }
+    }
+
     @Test func theyOutliveAQuit() throws {
         try window(3) { browser, tabs in
             let until = Date().addingTimeInterval(3600)
@@ -154,7 +232,7 @@ struct SnoozedTabsTests {
             }
             guard let entry = browser.sessionEntry(tabs[1], id: tabs[1].id) else { Issue.record("no entry"); return }
             let nap = SnoozedTabs.Nap(tab: entry, space: other.id, window: browser.windowID, until: Date().addingTimeInterval(3600))
-            SnoozedTabs.shared.add([nap], closed: [])
+            #expect(SnoozedTabs.shared.add([nap]))
             SnoozedTabs.shared.wake(now: nap.until, in: browser)
             #expect(browser.tabs.count == 2)
             #expect(browser.parked[other.id]?.tabs.map(\.title) == ["Page 1", "There"])
@@ -171,7 +249,7 @@ struct SnoozedTabsTests {
             browser.prefs.usesSpaces = false
             guard let entry = browser.sessionEntry(tabs[1], id: tabs[1].id) else { Issue.record("no entry"); return }
             let nap = SnoozedTabs.Nap(tab: entry, space: other.id, window: browser.windowID, until: Date().addingTimeInterval(3600))
-            SnoozedTabs.shared.add([nap], closed: [])
+            #expect(SnoozedTabs.shared.add([nap]))
             SnoozedTabs.shared.wake(now: nap.until, in: browser)
             #expect(browser.parked[other.id] == nil)
             #expect(browser.tabs.count == 3 || browser.parked[browser.homeSpaceID]?.tabs.count == 1)

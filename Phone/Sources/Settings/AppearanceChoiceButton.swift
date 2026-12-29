@@ -34,7 +34,7 @@ struct AppearanceChoiceButton: UIViewRepresentable {
         button.titleLabel?.lineBreakMode = .byWordWrapping
         button.titleLabel?.adjustsFontForContentSizeCategory = true
         button.titleLabel?.font = UIFont.preferredFont(forTextStyle: .callout,
-            compatibleWith: UITraitCollection(preferredContentSizeCategory: category(context.environment.dynamicTypeSize)))
+            compatibleWith: UITraitCollection(preferredContentSizeCategory: SettingsNativeType.category(context.environment.dynamicTypeSize)))
         button.minimumHeight = max(Metrics.touch, minimumHeight)
         button.ground = UIColor(SettingsInk.group)
         button.pressedGround = UIColor(SettingsInk.pressed)
@@ -49,24 +49,6 @@ struct AppearanceChoiceButton: UIViewRepresentable {
 
     func sizeThatFits(_ proposal: ProposedViewSize, uiView: AppearanceChoiceControl, context: Context) -> CGSize? {
         uiView.fittingSize(width: proposal.width ?? uiView.intrinsicContentSize.width)
-    }
-
-    private func category(_ size: DynamicTypeSize) -> UIContentSizeCategory {
-        switch size {
-        case .xSmall: .extraSmall
-        case .small: .small
-        case .medium: .medium
-        case .large: .large
-        case .xLarge: .extraLarge
-        case .xxLarge: .extraExtraLarge
-        case .xxxLarge: .extraExtraExtraLarge
-        case .accessibility1: .accessibilityMedium
-        case .accessibility2: .accessibilityLarge
-        case .accessibility3: .accessibilityExtraLarge
-        case .accessibility4: .accessibilityExtraExtraLarge
-        case .accessibility5: .accessibilityExtraExtraExtraLarge
-        @unknown default: .large
-        }
     }
 
     final class Coordinator: NSObject {

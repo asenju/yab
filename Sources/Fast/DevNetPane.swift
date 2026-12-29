@@ -963,7 +963,7 @@ extension Browser {
         ]
         if row.finished, row.hop == nil, !row.failed {
             copy.append(item("Copy response") { self.netBody(row) { body in
-                self.copyForAgent(body.base64 ? body.text : body.text, body.error == nil ? "Copied response" : "This request has no response data available")
+                self.copyForAgent(body.text, body.error == nil ? "Copied response" : "This request has no response data available")
             } })
         }
         if let stack = NetCopy.stack(row) { copy.append(item("Copy stack trace") { self.copyForAgent(stack, "Copied stack trace") }) }

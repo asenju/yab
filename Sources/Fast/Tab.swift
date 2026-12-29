@@ -3804,9 +3804,11 @@ final class Tab: ObservableObject, Identifiable, Relaying {
     /// shown, which `go(to:)` had already moved on from. False when the
     /// tab shows no page at all.
     func settleOnShown() -> Bool {
-        guard let shown = builtPage?.url, shown.absoluteString != "about:blank" else { return false }
+        guard let page = builtPage, let shown = page.url, shown.absoluteString != "about:blank" else { return false }
         awaitingDocumentMetadata = false
         address = shown
+        // Starting the cancelled navigation cleared the title of the page still on screen.
+        engineTitle = page.title
         title = pageTitle
         adoptIcon()
         return true
@@ -4093,7 +4095,6 @@ final class Tab: ObservableObject, Identifiable, Relaying {
         }
         return ok == 0 ? info.ri_phys_footprint : 0
     }
-    private static let processSelector = NSSelectorFromString("_webProcessIdentifier")
 
     nonisolated private static func jpeg(_ image: CGImage) -> Data? {
         let data = NSMutableData()

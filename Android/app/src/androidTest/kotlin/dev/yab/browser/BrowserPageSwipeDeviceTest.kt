@@ -220,16 +220,7 @@ class BrowserPageSwipeDeviceTest {
                 tabs = if (twoPages) listOf(first, after) else listOf(first), currentTabId = first.id)), selectedSpaceId = "paging-space")
             override suspend fun save(snapshot: BrowserSnapshot) {}
         }
-        val engine = object : BrowserEngine {
-            override fun activate(tab: BrowserTab, profile: WebsiteProfile) {}
-            override fun navigate(tab: BrowserTab, url: String, profile: WebsiteProfile) {}
-            override fun goBack(tabId: String) {}
-            override fun goForward(tabId: String) {}
-            override fun reload(tabId: String) {}
-            override fun stop(tabId: String) {}
-            override fun close(tabId: String) {}
-            override suspend fun clearWebsiteData(profileIds: Set<String>) {}
-        }
+        val engine = BrowserInstrumentedTest.NoNetworkEngine()
         val browser = BrowserController(repository, engine, scope)
         val fixture = Fixture(browser, mutableStateOf(true), ConcurrentHashMap())
         try {

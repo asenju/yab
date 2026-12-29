@@ -241,6 +241,8 @@ extension Browser {
                 undoing = true
                 reopen(from: ghost)
                 undoing = false
+                // A snooze that couldn't be canceled still owns this step.
+                if ghosts.contains(where: { $0.id == ghost.id }) { steps.append(step) }
                 return true
             case .done(_, let until, let back):
                 if let until, until < Date() { continue }

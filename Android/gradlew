@@ -1,4 +1,13 @@
 #!/bin/sh
 set -eu
-exec python3 "$(dirname "$0")/scripts/gradle.py" "$@"
+project=$(dirname "$0")
+if [ -f "$project/scripts/gradle.py" ]; then
+    exec python3 "$project/scripts/gradle.py" "$@"
+fi
 
+if ! command -v gradle >/dev/null 2>&1; then
+    echo "Missing scripts/gradle.py. Restore it or install Gradle on PATH." >&2
+    exit 127
+fi
+CDPATH= cd "$project"
+exec gradle "$@"
