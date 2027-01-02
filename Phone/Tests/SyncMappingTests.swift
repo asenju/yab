@@ -5,6 +5,19 @@ import XCTest
 /// Sync's records as the app shows them: addresses, rows, folders, private
 /// tabs, the tab in front, chats.
 final class SyncMappingTests: XCTestCase {
+    func testSyncedFileIsPreservedOnlyWhileUnchanged() {
+        let file = "file:///tmp/Project%20ideas.html#notes"
+        let synced = SyncTab(id: "A", space: "S", url: file, title: "Ideas", kept: true)
+        var tab = SyncMapping.tab(synced, id: "A", old: nil, fixturesEnabled: false)
+        XCTAssertNil(tab.navigationURL)
+        XCTAssertEqual(SyncMapping.wireURL(tab, fixturesEnabled: false, syncedURL: file), file)
+        XCTAssertEqual(SyncMapping.wireURL(tab, fixturesEnabled: false), "about:blank")
+        tab.url = "file:///private/phone-only.html"
+        XCTAssertEqual(SyncMapping.wireURL(tab, fixturesEnabled: false, syncedURL: file), "about:blank")
+        tab.url = "https://example.org/new#notes"
+        XCTAssertEqual(SyncMapping.wireURL(tab, fixturesEnabled: false, syncedURL: file), tab.url)
+    }
+
     func testAddresses() {
         XCTAssertEqual(SyncMapping.address("https://www.figma.com/file/x/"), "figma.com/file/x")
         XCTAssertEqual(SyncMapping.address("http://localhost:5173"), "localhost:5173")

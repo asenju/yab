@@ -1,5 +1,6 @@
 import AppKit
 import Testing
+import SyncKit
 @testable import Fast
 
 /// A page on this Mac pinned, a start page of your own, comes back after a
@@ -40,5 +41,34 @@ struct SessionFilePinTests {
         #expect(Session.writes(URL(string: "https://example.com")!))
         #expect(!Session.writes(URL(string: "about:blank")!))
         #expect(!Session.writes(URL(string: "data:text/html,hi")!))
+    }
+
+    @Test func keptFileSurvivesBlankSyncBeforeFirstWake() throws {
+        SyncShapes.register()
+        let space = Space.firstID, id = UUID().uuidString
+        let file = "file:///tmp/Research%20notes.html#papers"
+        let web = "https://example.org/"
+        func row(_ url: String, home: String, kept: Bool = true) -> Session.Shape {
+            Session.Shape(tabs: [Session.Entry(url: url, title: "Notes", kept: kept,
+                                               id: id, home: home, homeTitle: "Notes")], active: 0)
+        }
+        func incoming(_ url: String, home: String = file, kept: Bool = true, here: Session.Shape) throws -> Session.Entry {
+            let fields = SyncShapes.rows([space: row(url, home: home, kept: kept)], orders: [:]).tabs
+            let records = fields.map { SyncKit.Record(collection: SyncShapes.tab, id: $0.key, fields: $0.value.filter { !$0.value.isNull }) }
+            let result = SyncShapes.row(space, tabs: records, folders: [], pairs: [], here: here)
+            return try #require(result.tabs.first)
+        }
+        let local = row(file, home: file)
+        let entry = try incoming("about:blank", here: local)
+        let tab = Tab()
+        defer { tab.close() }
+        tab.restore(url: try #require(URL(string: entry.url)), title: entry.title)
+        #expect(tab.pending?.absoluteString == file)
+        #expect(entry.home == file && entry.id == id)
+        #expect(try incoming(web, here: local).url == web)
+        #expect(try incoming("about:blank", home: web, here: row(web, home: web)).url == "about:blank")
+        #expect(try incoming("about:blank", here: row(web, home: file)).url == "about:blank")
+        #expect(try incoming("about:blank", kept: false, here: local).url == "about:blank")
+        #expect(try incoming("about:blank", here: Session.Shape(tabs: [], front: nil)).url == "about:blank")
     }
 }

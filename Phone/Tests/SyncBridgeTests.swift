@@ -2743,6 +2743,32 @@ final class SyncBridgeTests: XCTestCase {
         app.sync.end()
     }
 
+    func testRenamingKeptMacFileDoesNotSyncBlankNavigation() async throws {
+        let server = SyncMemoryServer(), seal = Seal.make()
+        let mac = try await macWithWork(server, seal)
+        defer { mac.client.stop() }
+        let id = UUID().uuidString, file = "file:///tmp/Research%20notes.html#papers"
+        let record = SyncTab(id: id, space: work, order: "L", url: file, title: "Notes", kept: true, home: file)
+        try mac.write(SyncCollection.tab, id, record.fields)
+        let app = try await phone(server, seal, fixturesEnabled: false)
+        let arrived = await until { app.browser.tab(app.sync.localID(id))?.url == file }
+        XCTAssertTrue(arrived)
+        let local = app.sync.localID(id)
+        let blank = try XCTUnwrap(URL(string: "about:blank"))
+        app.pages.onCommit?(local, blank)
+        app.pages.onMetadata?(local, blank, "about:blank")
+        app.pages.onFailure?(local, blank)
+        XCTAssertEqual(app.browser.tab(local)?.url, file)
+        XCTAssertEqual(app.browser.tab(local)?.title, "Notes")
+        XCTAssertTrue(app.browser.renameTab(local, to: "Papers"))
+        app.sync.flushLocal()
+        let renamed = await until { mac.row(self.work).kept.first { $0.id == id }?.name == "Papers" }
+        XCTAssertTrue(renamed)
+        let returned = try XCTUnwrap(mac.row(work).kept.first { $0.id == id })
+        XCTAssertEqual(returned.url, file)
+        XCTAssertEqual(returned.home, file)
+    }
+
     func testRealNavigationSyncPreservesSchemeAndFragment() async throws {
         let server = SyncMemoryServer(), seal = Seal.make()
         let mac = try await macWithWork(server, seal)

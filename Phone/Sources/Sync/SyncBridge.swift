@@ -2001,7 +2001,7 @@ final class SyncBridge {
             func put(_ tab: Tab, _ list: SyncTab.List) {
                 guard !tab.isPrivate else { return }
                 let id = ids.sync(tab.id)
-                wants[id] = Want(space: sid, list: list, url: SyncMapping.wireURL(tab, fixturesEnabled: app.isFixture),
+                wants[id] = Want(space: sid, list: list, url: SyncMapping.wireURL(tab, fixturesEnabled: app.isFixture, syncedURL: mirror.tabs[id]?.url),
                                  title: tab.pageTitle ?? (tab.name == nil ? tab.title : mirror.tabs[id]?.title ?? tab.title), name: tab.name, folder: holders[tab.id].map { ids.sync($0) })
                 wanted.append(id)
                 order[sid, default: [:]][list, default: []].append(id)
@@ -2104,7 +2104,7 @@ final class SyncBridge {
             func put(_ tab: Tab, _ list: SyncTab.List, folder: String? = nil) {
                 guard !tab.isPrivate else { return }
                 let id = ids.sync(tab.id)
-                out.tabs[id] = SyncTab(id: id, space: sid, order: keys.removeValue(forKey: id), url: SyncMapping.wireURL(tab, fixturesEnabled: fixturesEnabled),
+                out.tabs[id] = SyncTab(id: id, space: sid, order: keys.removeValue(forKey: id), url: SyncMapping.wireURL(tab, fixturesEnabled: fixturesEnabled, syncedURL: old.tabs[id]?.url),
                                        title: tab.pageTitle ?? (tab.name == nil ? tab.title : old.tabs[id]?.title ?? tab.title),
                                        pin: list == .pinned ? "" : nil, name: tab.name, kept: list == .kept, folder: folder,
                                        customMark: tab.customMark)

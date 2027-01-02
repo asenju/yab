@@ -129,6 +129,7 @@ final class AppModel {
         }
         pages.onCommit = { [weak self] id, url in
             guard let self else { return }
+            guard !self.isFilePlaceholder(id, url) else { return }
             if self.fixturesEnabled { self.pageCommitted(id, url) }
             else {
                 self.lastRecordedURL.removeValue(forKey: id)
@@ -305,8 +306,15 @@ final class AppModel {
         browser.showSpace(browser.ordinarySpaceID)
     }
 
+    // WebPool displays a blank document for a Mac file. Its callbacks
+    // describe the placeholder, not a navigation away from the saved file.
+    private func isFilePlaceholder(_ id: Tab.ID, _ url: URL) -> Bool {
+        guard !fixturesEnabled, url.absoluteString == "about:blank", let raw = browser.tab(id)?.url else { return false }
+        return URL(string: raw)?.isFileURL == true
+    }
+
     private func pageMetadata(_ id: Tab.ID, url: URL, title: String) {
-        guard !fixturesEnabled, let old = browser.tab(id) else { return }
+        guard !fixturesEnabled, !isFilePlaceholder(id, url), let old = browser.tab(id) else { return }
         var tab = PageFixtures.liveTab(for: url, id: id, isPrivate: old.isPrivate, title: title)
         tab.onMac = old.onMac
         tab.dark = chrome.pageDark[id] ?? old.dark
@@ -326,7 +334,7 @@ final class AppModel {
     /// its error names (Safari's way), not the page the navigation left. A
     /// tab the field already loaded there keeps its own words. No visit.
     private func pageFailed(_ id: Tab.ID, url: URL) {
-        guard !fixturesEnabled, let old = browser.tab(id), old.navigationURL.map({ PageHistory.key($0) }) != PageHistory.key(url) else { return }
+        guard !fixturesEnabled, !isFilePlaceholder(id, url), let old = browser.tab(id), old.navigationURL.map({ PageHistory.key($0) }) != PageHistory.key(url) else { return }
         var tab = PageFixtures.liveTab(for: url, id: id, isPrivate: old.isPrivate)
         tab.onMac = old.onMac
         tab.place = old.place

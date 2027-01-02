@@ -30,8 +30,13 @@ enum SyncMapping {
         return (local ? "http://" : "https://") + address
     }
 
-    static func wireURL(_ tab: Tab, fixturesEnabled: Bool) -> String {
+    static func wireURL(_ tab: Tab, fixturesEnabled: Bool, syncedURL: String? = nil) -> String {
         if fixturesEnabled { return fullURL(tab.address) }
+        // A Mac file cannot load here. Carry its original address through unrelated
+        // edits without publishing a file path created on this phone.
+        if let syncedURL, tab.url == syncedURL, URL(string: syncedURL)?.isFileURL == true {
+            return syncedURL
+        }
         return tab.navigationURL?.absoluteString ?? "about:blank"
     }
 

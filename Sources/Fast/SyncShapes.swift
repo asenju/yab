@@ -606,8 +606,17 @@ enum SyncShapes {
         let ordered = pins + kept + today
         let entries = ordered.map { tab -> Session.Entry in
             let folder = tab.folder.flatMap { byFolder[$0] }
+            // A phone that cannot open a Mac file may sync its blank placeholder.
+            // Keep only a file already saved here for this tab, never a remote path.
+            let url: String
+            if tab.kept, tab.url == "about:blank", let saved = local[tab.id],
+               saved.kept == true, URL(string: saved.url)?.isFileURL == true {
+                url = saved.url
+            } else {
+                url = tab.url
+            }
             return Session.Entry(
-                url: tab.url,
+                url: url,
                 title: tab.title,
                 pin: tab.pin,
                 name: tab.name,
